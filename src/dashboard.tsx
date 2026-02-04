@@ -931,13 +931,15 @@ export const globalStyles = `
     display: flex;
     flex-direction: column;
     gap: 10px;
-    justify-content: center;
-    align-items: center;
+    justify-content: flex-start;
+    align-items: stretch;
   }
 
   .map-container {
     width: 100%;
     height: 100%;
+    min-height: 520px;
+    flex: 1;
     overflow: hidden;
     position: relative;
     background: #000;

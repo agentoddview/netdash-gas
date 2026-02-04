@@ -54,7 +54,7 @@ type PlayerFeatureProperties = {
 };
 
 const MAP_IMAGE_URL = "/map/base.png";
-const LAT_SPAN = 10;
+const LAT_SPAN = 1;
 
 type Extent = {
   minLng: number;
@@ -76,7 +76,12 @@ const loadMapExtent = async (): Promise<Extent> => {
   await img.decode();
   const aspect = img.naturalWidth / img.naturalHeight;
   const lngSpan = LAT_SPAN * aspect;
-  return { minLng: 0, maxLng: lngSpan, minLat: 0, maxLat: LAT_SPAN };
+  return {
+    minLng: -lngSpan / 2,
+    maxLng: lngSpan / 2,
+    minLat: -LAT_SPAN / 2,
+    maxLat: LAT_SPAN / 2,
+  };
 };
 
 const getImageCoords = (extent: Extent): [[number, number], [number, number], [number, number], [number, number]] => [
@@ -179,7 +184,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         if (!cancelled) setExtent(next);
       })
       .catch(() => {
-        if (!cancelled) setExtent({ minLng: 0, maxLng: LAT_SPAN, minLat: 0, maxLat: LAT_SPAN });
+        if (!cancelled) {
+          setExtent({
+            minLng: -LAT_SPAN / 2,
+            maxLng: LAT_SPAN / 2,
+            minLat: -LAT_SPAN / 2,
+            maxLat: LAT_SPAN / 2,
+          });
+        }
       });
     return () => {
       cancelled = true;
@@ -337,25 +349,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const maxZoom = activeMap.getMaxZoom();
       const next = Math.max(minZoom, Math.min(maxZoom, current + delta));
       if (next === current) return;
-      if (zoomToCursor && lastWheelLngLat && extent) {
-        const bleedLng = (extent.maxLng - extent.minLng) * 0.15;
-        const bleedLat = (extent.maxLat - extent.minLat) * 0.15;
-        const minLng = extent.minLng - bleedLng;
-        const maxLng = extent.maxLng + bleedLng;
-        const minLat = extent.minLat - bleedLat;
-        const maxLat = extent.maxLat + bleedLat;
-        const isValidAround =
-          Number.isFinite(lastWheelLngLat.lng) &&
-          Number.isFinite(lastWheelLngLat.lat) &&
-          lastWheelLngLat.lng >= minLng &&
-          lastWheelLngLat.lng <= maxLng &&
-          lastWheelLngLat.lat >= minLat &&
-          lastWheelLngLat.lat <= maxLat;
-        if (isValidAround) {
-          activeMap.zoomTo(next, { around: lastWheelLngLat, duration: 80 });
-        } else {
-          activeMap.zoomTo(next, { duration: 80 });
-        }
+      if (
+        zoomToCursor &&
+        lastWheelLngLat &&
+        Number.isFinite(lastWheelLngLat.lng) &&
+        Number.isFinite(lastWheelLngLat.lat)
+      ) {
+        activeMap.zoomTo(next, { around: lastWheelLngLat, duration: 80 });
       } else {
         activeMap.zoomTo(next, { duration: 80 });
       }
@@ -369,7 +369,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const point = new maplibregl.Point(event.clientX - rect.left, event.clientY - rect.top);
       lastWheelLngLat = activeMap.unproject(point);
       const d = Math.max(-60, Math.min(60, event.deltaY));
-      const zoomDelta = -d * 0.0025;
+      const zoomDelta = -d * 0.0035;
       wheelAccum += zoomDelta;
       if (rafId === null) {
         rafId = requestAnimationFrame(applyWheel);
@@ -428,6 +428,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (resizeTarget) {
       resizeObserver.observe(resizeTarget);
     }
+    map.resize();
     requestAnimationFrame(() => {
       map.resize();
     });
@@ -471,22 +472,61 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     let clampToBounds: (() => void) | null = null;
     const isClampingRef = { current: false };
     map.on("load", () => {
-      const imageCoords = getImageCoords(extent);
       const bounds: maplibregl.LngLatBoundsLike = [
         [extent.minLng, extent.minLat],
         [extent.maxLng, extent.maxLat],
       ];
-      // TODO: Replace this image source with raster tiles for higher-res zoom.
-      map.addSource("base-image", {
+      const midLng = (extent.minLng + extent.maxLng) / 2;
+      const midLat = (extent.minLat + extent.maxLat) / 2;
+      const q0: Extent = { minLng: extent.minLng, maxLng: midLng, minLat: midLat, maxLat: extent.maxLat };
+      const q1: Extent = { minLng: midLng, maxLng: extent.maxLng, minLat: midLat, maxLat: extent.maxLat };
+      const q2: Extent = { minLng: extent.minLng, maxLng: midLng, minLat: extent.minLat, maxLat: midLat };
+      const q3: Extent = { minLng: midLng, maxLng: extent.maxLng, minLat: extent.minLat, maxLat: midLat };
+
+      map.addSource("base-low", {
         type: "image",
-        url: "/map/base.png",
-        coordinates: imageCoords,
+        url: "/map/generated/base_low.png",
+        coordinates: getImageCoords(extent),
       });
       map.addLayer({
-        id: "base-image-layer",
+        id: "base-low-layer",
         type: "raster",
-        source: "base-image",
+        source: "base-low",
         paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
+      });
+
+      map.addSource("base-mid", {
+        type: "image",
+        url: "/map/generated/base_mid.png",
+        coordinates: getImageCoords(extent),
+      });
+      map.addLayer({
+        id: "base-mid-layer",
+        type: "raster",
+        source: "base-mid",
+        minzoom: 2.5,
+        paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
+      });
+
+      const hiSources = [
+        { id: "q0", extent: q0 },
+        { id: "q1", extent: q1 },
+        { id: "q2", extent: q2 },
+        { id: "q3", extent: q3 },
+      ];
+      hiSources.forEach((source) => {
+        map.addSource(`base-hi-${source.id}`, {
+          type: "image",
+          url: `/map/generated/base_hi_${source.id}.png`,
+          coordinates: getImageCoords(source.extent),
+        });
+        map.addLayer({
+          id: `base-hi-${source.id}-layer`,
+          type: "raster",
+          source: `base-hi-${source.id}`,
+          minzoom: 5,
+          paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
+        });
       });
       map.addSource("players", {
         type: "geojson",
@@ -520,6 +560,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (boundsRef) {
         boundsRef.current = bounds;
       }
+      map.resize();
+      requestAnimationFrame(() => {
+        map.resize();
+      });
       const resizeTargetEl = mapContainerRef.current?.parentElement ?? mapContainerRef.current;
       if (resizeTargetEl) {
         const w = resizeTargetEl.clientWidth;
