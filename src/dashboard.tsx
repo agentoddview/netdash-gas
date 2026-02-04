@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { Link } from "react-router-dom";
 import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap from "./LiveMap";
 import { ModActionButton } from "./components/moderation/ModActionButton";
@@ -329,7 +330,6 @@ const DashboardPage: React.FC = () => {
     }).format(date);
   };
 
-  const profileUrl = (userId: number) => `https://www.roblox.com/users/${userId}/profile`;
   const avatarUrl = (userId: number) => avatarMap[userId] || headshotApiUrl(userId);
   const canModerateServers = !!user?.permissions?.canModerate;
   const handleSelectServer = useCallback((id: string) => setSelectedServerId(id), []);
@@ -501,14 +501,13 @@ const DashboardPage: React.FC = () => {
                                     className="avatar"
                                   />
                                 <div>
-                                  <a
-                                    href={profileUrl(player.userId)}
-                                    target="_blank"
-                                    rel="noreferrer"
+                                  <Link
+                                    to={`/players/${player.userId}`}
                                     className={`username-link ${
                                       isHighlighted ? "username-link--selected" : ""
                                     }`}
                                     style={usernameColor ? { color: usernameColor } : undefined}
+                                    onClick={(event) => event.stopPropagation()}
                                   >
                                     {roleIcon && (
                                       <span className="role-icon" aria-hidden="true">
@@ -516,7 +515,7 @@ const DashboardPage: React.FC = () => {
                                       </span>
                                     )}
                                     {player.username}
-                                  </a>
+                                  </Link>
                                   <p className="muted small">{player.displayName}</p>
                                 </div>
                               </div>
@@ -968,10 +967,11 @@ export const globalStyles = `
     overscroll-behavior: contain;
   }
 
-  .maplibre-wrapper {
+  .live-map-root {
     position: relative;
     width: 100%;
     height: 100%;
+    overflow: hidden;
   }
 
   .maplibre-container {
@@ -982,6 +982,25 @@ export const globalStyles = `
   .maplibre-container canvas {
     width: 100%;
     height: 100%;
+  }
+
+  .map-tooltip-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .map-overlay-ui {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 20;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
   }
 
   .map-inner {
@@ -1067,10 +1086,6 @@ export const globalStyles = `
   }
 
   .map-controls {
-    position: absolute;
-    right: 12px;
-    top: 12px;
-    z-index: 20;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1090,14 +1105,17 @@ export const globalStyles = `
     cursor: pointer;
   }
 
+  .map-controls svg {
+    width: 16px;
+    height: 16px;
+  }
+
   .map-dot.selected {
     box-shadow: 0 0 0 2px #1d4ed8, 0 0 12px rgba(59,130,246,0.8);
   }
 
   .map-settings {
-    position: absolute;
-    right: 52px;
-    top: 12px;
+    position: relative;
     z-index: 25;
     pointer-events: auto;
     min-width: 180px;
@@ -1227,8 +1245,9 @@ export const globalStyles = `
   }
 
   .player-row--selected {
-    background: rgba(0, 0, 0, 0.2);
-    border-color: var(--border);
+    outline: 2px solid #3b82f6;
+    outline-offset: -2px;
+    background: radial-gradient(circle at 0 0, rgba(59,130,246,0.25), transparent 50%), var(--panel);
   }
 
   .player-main {

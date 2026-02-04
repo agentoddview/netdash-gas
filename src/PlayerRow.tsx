@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import type { Player } from "./dashboard";
 import { getStaffHighlight } from "./dashboard";
 import { ModActionButton } from "./components/moderation/ModActionButton";
@@ -9,7 +10,6 @@ import PlayerStats from "./components/PlayerStats";
 type PlayerRowProps = {
   player: Player;
   avatarUrl: (userId: number) => string;
-  profileUrl: (userId: number) => string;
   serverId: string;
   selected?: boolean;
   onSelect?: () => void;
@@ -18,7 +18,6 @@ type PlayerRowProps = {
 const PlayerRow: React.FC<PlayerRowProps> = ({
   player,
   avatarUrl,
-  profileUrl,
   serverId,
   selected,
   onSelect,
@@ -50,12 +49,11 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
       <div className="player-main">
         <Avatar src={avatarUrl(player.userId)} alt={`${player.username} avatar`} className="avatar" />
         <div>
-          <a
-            href={profileUrl(player.userId)}
-            target="_blank"
-            rel="noreferrer"
+          <Link
+            to={`/players/${player.userId}`}
             className={`username-link ${selected ? "username-link--selected" : ""}`}
             style={nameColor ? { color: nameColor } : undefined}
+            onClick={(event) => event.stopPropagation()}
           >
             {roleIcon && (
               <span className="role-icon" aria-hidden="true">
@@ -63,7 +61,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
               </span>
             )}
             {player.username}
-          </a>
+          </Link>
           <p className="muted small">{player.displayName}</p>
         </div>
       </div>

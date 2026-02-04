@@ -3,8 +3,10 @@ import type { Server } from "./dashboard";
 import LiveMapMaplibre, {
   type DotSize,
   type LiveMapPlayer,
+  WORLD_BOUNDS,
 } from "./map/LiveMapMaplibre";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { Maximize2, Minus, Plus, RotateCcw, Settings } from "lucide-react";
 
 export type LiveMapProps = {
   servers: Server[];
@@ -23,9 +25,9 @@ const DOT_SIZE_KEY = "net-dashboard.dotSize";
 const ZOOM_TO_CURSOR_KEY = "net-dashboard.zoomToCursor";
 
 const DOT_SIZE_MAP: Record<DotSize, number> = {
-  small: 8,
-  medium: 11,
-  large: 14,
+  small: 5,
+  medium: 6,
+  large: 7,
 };
 
 const defaultFormatServerId = (id: string) => {
@@ -122,7 +124,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
     });
   }, [currentServer]);
 
-  const dotRadius = DOT_SIZE_MAP[dotSize] / 2;
+  const dotRadius = DOT_SIZE_MAP[dotSize];
   const formatId = formatServerId ?? defaultFormatServerId;
   const hasServers = servers.length > 0;
 
@@ -137,9 +139,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   const handleResetView = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
-    const fallback = { center: [0.5, 0.5] as [number, number], zoom: 0 };
-    const view = defaultViewRef.current ?? fallback;
-    map.easeTo({ center: view.center, zoom: view.zoom, duration: 450 });
+    map.fitBounds(WORLD_BOUNDS, { padding: 40, duration: 450 });
   }, []);
 
   const mapContent = (
@@ -179,44 +179,50 @@ const LiveMap: React.FC<LiveMapProps> = ({
             <div className="muted small map-empty">No player coordinates for this server.</div>
           )}
         </div>
-        <div className="map-controls">
-          <button onClick={() => mapRef.current?.zoomIn()}>+</button>
-          <button onClick={() => mapRef.current?.zoomOut()}>âˆ’</button>
-          <button onClick={handleResetView} title="Reset view">
-            âŸ³
-          </button>
-          <button
-            onClick={onToggleFullscreen}
-            title={isFullscreen ? "Exit full screen" : "Full screen"}
-          >
-            â›¶
-          </button>
-          <button onClick={() => setShowSettings((v) => !v)} title="Map settings">
-            âš™
-          </button>
-        </div>
-        {showSettings && (
-          <div className="map-settings">
-            <div className="map-settings-row">
-              <span>Zoom to cursor</span>
-              <label className="toggle">
-                <input
-                  type="checkbox"
-                  checked={zoomToCursor}
-                  onChange={(e) => setZoomToCursor(e.target.checked)}
-                />
-              </label>
-            </div>
-            <div className="map-settings-row">
-              <span>Dot size</span>
-              <select value={dotSize} onChange={(e) => setDotSize(e.target.value as DotSize)}>
-                <option value="small">Small</option>
-                <option value="medium">Medium</option>
-                <option value="large">Large</option>
-              </select>
-            </div>
+        <div className="map-overlay-ui">
+          <div className="map-controls">
+            <button onClick={() => mapRef.current?.zoomIn()} title="Zoom in">
+              <Plus size={16} />
+            </button>
+            <button onClick={() => mapRef.current?.zoomOut()} title="Zoom out">
+              <Minus size={16} />
+            </button>
+            <button onClick={handleResetView} title="Reset view">
+              <RotateCcw size={16} />
+            </button>
+            <button
+              onClick={onToggleFullscreen}
+              title={isFullscreen ? "Exit full screen" : "Full screen"}
+            >
+              <Maximize2 size={16} />
+            </button>
+            <button onClick={() => setShowSettings((v) => !v)} title="Map settings">
+              <Settings size={16} />
+            </button>
           </div>
-        )}
+          {showSettings && (
+            <div className="map-settings">
+              <div className="map-settings-row">
+                <span>Zoom to cursor</span>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={zoomToCursor}
+                    onChange={(e) => setZoomToCursor(e.target.checked)}
+                  />
+                </label>
+              </div>
+              <div className="map-settings-row">
+                <span>Dot size</span>
+                <select value={dotSize} onChange={(e) => setDotSize(e.target.value as DotSize)}>
+                  <option value="small">Small</option>
+                  <option value="medium">Medium</option>
+                  <option value="large">Large</option>
+                </select>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -140,7 +140,6 @@ const ServerDetailPage: React.FC = () => {
   const playersWithServer: Player[] = currentServer?.players || [];
 
   const { avatarUrl } = useAvatarMap(playersWithServer);
-  const profileUrl = (userId: number) => `https://www.roblox.com/users/${userId}/profile`;
 
   if (loading) {
     return (
@@ -241,7 +240,6 @@ const ServerDetailPage: React.FC = () => {
                   key={`${currentServer.serverId}-${player.userId}`}
                   player={player}
                   avatarUrl={avatarUrl}
-                  profileUrl={profileUrl}
                   serverId={currentServer.serverId}
                   selected={highlightedPlayerId === player.userId}
                   onSelect={() => handleSelectPlayerFromRow(player.userId)}
