@@ -65,7 +65,6 @@ type Extent = {
 
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 6;
-const ZOOM_FACTOR = 1.1;
 const clamp01 = (value: number) => {
   if (Number.isNaN(value)) return 0;
   return Math.min(1, Math.max(0, value));
@@ -290,22 +289,18 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const map = mapRef.current;
     const container = mapContainerRef.current;
     if (!map || !container || !mapReady) return undefined;
-    if (zoomToCursor) {
-      map.scrollZoom.enable();
-      return undefined;
-    }
-
     map.scrollZoom.disable();
-    const zoomStep = Math.log2(ZOOM_FACTOR);
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       const current = map.getZoom();
-      const next = Math.max(
-        MIN_ZOOM,
-        Math.min(MAX_ZOOM, current + (event.deltaY < 0 ? zoomStep : -zoomStep))
-      );
+      const delta = event.deltaY < 0 ? 0.25 : -0.25;
+      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current + delta));
       if (next === current) return;
-      map.easeTo({ zoom: next, center: map.getCenter(), duration: 0 });
+      const rect = container.getBoundingClientRect();
+      const point = new maplibregl.Point(event.clientX - rect.left, event.clientY - rect.top);
+      const lngLat = map.unproject(point);
+      const center = zoomToCursor ? lngLat : map.getCenter();
+      map.easeTo({ zoom: next, center, duration: 0 });
     };
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
@@ -378,6 +373,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }
     };
 
+    let clampToBounds: (() => void) | null = null;
     map.on("load", () => {
       const imageCoords = getImageCoords(extent);
       const bounds: maplibregl.LngLatBoundsLike = [
@@ -425,23 +421,33 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         },
       });
 
-      const padLng = (extent.maxLng - extent.minLng) * 0.08;
-      const padLat = (extent.maxLat - extent.minLat) * 0.08;
-      const paddedBounds: maplibregl.LngLatBoundsLike = [
-        [extent.minLng - padLng, extent.minLat - padLat],
-        [extent.maxLng + padLng, extent.maxLat + padLat],
-      ];
-
       map.fitBounds(bounds, { padding: 40, duration: 0 });
-      map.setMaxBounds(paddedBounds);
-      (map as { setMaxBoundsViscosity?: (value: number) => void }).setMaxBoundsViscosity?.(0.75);
-
       map.scrollZoom.enable();
       map.doubleClickZoom.enable();
       map.dragPan.enable();
+      map.boxZoom.enable();
+      map.keyboard.enable();
       map.touchZoomRotate.enable();
       map.touchZoomRotate.disableRotation();
       map.dragRotate.disable();
+      clampToBounds = () => {
+        const center = map.getCenter();
+        const minLng = extent.minLng;
+        const maxLng = extent.maxLng;
+        const minLat = extent.minLat;
+        const maxLat = extent.maxLat;
+        const bleedLng = (maxLng - minLng) * 0.15;
+        const bleedLat = (maxLat - minLat) * 0.15;
+        const clampedLng = Math.max(minLng - bleedLng, Math.min(maxLng + bleedLng, center.lng));
+        const clampedLat = Math.max(minLat - bleedLat, Math.min(maxLat + bleedLat, center.lat));
+        if (
+          Math.abs(clampedLng - center.lng) > 1e-6 ||
+          Math.abs(clampedLat - center.lat) > 1e-6
+        ) {
+          map.easeTo({ center: [clampedLng, clampedLat], duration: 120 });
+        }
+      };
+      map.on("moveend", clampToBounds);
       if (boundsRef) {
         boundsRef.current = bounds;
       }
@@ -460,6 +466,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
     return () => {
       resizeObserver.disconnect();
+      if (clampToBounds) {
+        map.off("moveend", clampToBounds);
+      }
       map.remove();
       mapRef.current = null;
       setMapReady(false);

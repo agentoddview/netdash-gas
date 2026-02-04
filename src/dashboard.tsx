@@ -932,9 +932,8 @@ export const globalStyles = `
 
   .map-container {
     width: 100%;
-    max-width: 100%;
-    max-height: 100%;
-    aspect-ratio: 15469 / 9504; /* Matches base.png dimensions */
+    height: 100%;
+    min-height: 520px;
     overflow: hidden;
     position: relative;
     background: #000;
