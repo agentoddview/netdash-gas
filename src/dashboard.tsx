@@ -933,6 +933,7 @@ export const globalStyles = `
     gap: 10px;
     justify-content: flex-start;
     align-items: stretch;
+    min-height: 0;
   }
 
   .map-container {
@@ -940,6 +941,9 @@ export const globalStyles = `
     height: 100%;
     min-height: 520px;
     flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     overflow: hidden;
     position: relative;
     background: #000;
@@ -952,6 +956,7 @@ export const globalStyles = `
     display: flex;
     align-items: center;
     gap: 8px;
+    flex: 0 0 auto;
   }
 
   .map-select {
@@ -965,11 +970,21 @@ export const globalStyles = `
   .map-viewport {
     position: relative;
     width: 100%;
-    height: 100%;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 15469 / 9504;
     border-radius: inherit;
     overflow: hidden;
     background: #050814;
     overscroll-behavior: contain;
+  }
+
+  @media (min-aspect-ratio: 15469 / 9504) {
+    .map-viewport {
+      width: auto;
+      height: 100%;
+    }
   }
 
   .live-map-root {
@@ -1179,19 +1194,14 @@ export const globalStyles = `
 
   .map-fullscreen-inner .map-wrapper {
     height: 100%;
-    justify-content: center;
+    justify-content: flex-start;
   }
 
   .map-fullscreen-inner .map-container {
+    width: 100%;
     height: 100%;
-    width: auto;
-    max-width: 100%;
-    aspect-ratio: 15469 / 9504;
-    margin: 0 auto;
-  }
-
-  .map-fullscreen-inner .map-viewport {
-    height: 100%;
+    min-height: 0;
+    margin: 0;
   }
 
   .server-header {
