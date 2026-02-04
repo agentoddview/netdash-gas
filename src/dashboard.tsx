@@ -916,8 +916,12 @@ export const globalStyles = `
     flex-direction: column;
     gap: 12px;
     align-self: start;
-    min-height: 0;
     height: 620px;
+  }
+
+  .map-panel,
+  .map-container {
+    min-height: 0;
   }
 
   .map-wrapper {
@@ -934,8 +938,6 @@ export const globalStyles = `
   .map-container {
     width: 100%;
     height: 100%;
-    min-height: 0;
-    min-height: 520px;
     overflow: hidden;
     position: relative;
     background: #000;
@@ -984,6 +986,7 @@ export const globalStyles = `
   .maplibre-container canvas {
     width: 100%;
     height: 100%;
+    display: block;
   }
 
   .map-tooltip-layer {

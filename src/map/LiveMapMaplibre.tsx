@@ -64,7 +64,7 @@ type Extent = {
 };
 
 const MIN_ZOOM = -2;
-const MAX_ZOOM = 6;
+const MAX_ZOOM = 20;
 const clamp01 = (value: number) => {
   if (Number.isNaN(value)) return 0;
   return Math.min(1, Math.max(0, value));
@@ -124,6 +124,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const mapRef = externalMapRef ?? internalMapRef;
   const [mapReady, setMapReady] = useState(false);
   const [extent, setExtent] = useState<Extent | null>(null);
+  const [containerReady, setContainerReady] = useState(false);
+  const containerReadyRef = useRef(false);
+  const containerSizeRef = useRef({ w: 0, h: 0 });
   const didInitialFitRef = useRef(false);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
@@ -145,9 +148,29 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     map.resize();
     map.fitBounds(bounds, { padding: 40, duration: 0 });
     const fitZoom = map.getZoom();
-    map.setMinZoom(Math.max(fitZoom - 3, -2));
-    map.setMaxZoom(fitZoom + 10);
+    map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
+    map.setMaxZoom(Math.min(MAX_ZOOM, fitZoom + 10));
   };
+
+  useEffect(() => {
+    const container = mapContainerRef.current?.parentElement ?? mapContainerRef.current;
+    if (!container) return;
+    const handleResize = () => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      containerSizeRef.current = { w, h };
+      if (!containerReadyRef.current && w > 50 && h > 50) {
+        containerReadyRef.current = true;
+        setContainerReady(true);
+      }
+    };
+    handleResize();
+    const ro = new ResizeObserver(handleResize);
+    ro.observe(container);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -314,8 +337,25 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const maxZoom = activeMap.getMaxZoom();
       const next = Math.max(minZoom, Math.min(maxZoom, current + delta));
       if (next === current) return;
-      if (zoomToCursor && lastWheelLngLat) {
-        activeMap.zoomTo(next, { around: lastWheelLngLat, duration: 80 });
+      if (zoomToCursor && lastWheelLngLat && extent) {
+        const bleedLng = (extent.maxLng - extent.minLng) * 0.15;
+        const bleedLat = (extent.maxLat - extent.minLat) * 0.15;
+        const minLng = extent.minLng - bleedLng;
+        const maxLng = extent.maxLng + bleedLng;
+        const minLat = extent.minLat - bleedLat;
+        const maxLat = extent.maxLat + bleedLat;
+        const isValidAround =
+          Number.isFinite(lastWheelLngLat.lng) &&
+          Number.isFinite(lastWheelLngLat.lat) &&
+          lastWheelLngLat.lng >= minLng &&
+          lastWheelLngLat.lng <= maxLng &&
+          lastWheelLngLat.lat >= minLat &&
+          lastWheelLngLat.lat <= maxLat;
+        if (isValidAround) {
+          activeMap.zoomTo(next, { around: lastWheelLngLat, duration: 80 });
+        } else {
+          activeMap.zoomTo(next, { duration: 80 });
+        }
       } else {
         activeMap.zoomTo(next, { duration: 80 });
       }
@@ -328,8 +368,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const rect = container.getBoundingClientRect();
       const point = new maplibregl.Point(event.clientX - rect.left, event.clientY - rect.top);
       lastWheelLngLat = activeMap.unproject(point);
-      const step = event.deltaY < 0 ? 0.35 : -0.35;
-      wheelAccum += step;
+      const d = Math.max(-60, Math.min(60, event.deltaY));
+      const zoomDelta = -d * 0.0025;
+      wheelAccum += zoomDelta;
       if (rafId === null) {
         rafId = requestAnimationFrame(applyWheel);
       }
@@ -342,11 +383,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         cancelAnimationFrame(rafId);
       }
     };
-  }, [zoomToCursor, mapReady, mapRef]);
+  }, [zoomToCursor, mapReady, mapRef, extent]);
 
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || mapRef.current || !extent) return;
+    if (!container || mapRef.current || !extent || !containerReady) return;
 
     const map = new maplibregl.Map({
       container,
@@ -372,19 +413,21 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     map.touchZoomRotate.disableRotation();
     map.dragRotate.disable();
 
+    const resizeTarget = mapContainerRef.current?.parentElement ?? mapContainerRef.current;
     const resizeObserver = new ResizeObserver(() => {
       const activeMap = mapRef.current;
-      const el = mapContainerRef.current;
-      if (!activeMap || !el) return;
+      if (!activeMap || !resizeTarget) return;
       activeMap.resize();
-      const w = el.clientWidth;
-      const h = el.clientHeight;
+      const w = resizeTarget.clientWidth;
+      const h = resizeTarget.clientHeight;
       if (!didInitialFitRef.current && w > 50 && h > 50 && boundsRef?.current) {
         didInitialFitRef.current = true;
         doInitialFit(activeMap, boundsRef.current);
       }
     });
-    resizeObserver.observe(container);
+    if (resizeTarget) {
+      resizeObserver.observe(resizeTarget);
+    }
     requestAnimationFrame(() => {
       map.resize();
     });
@@ -474,13 +517,18 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         },
       });
 
-      requestAnimationFrame(() => {
-        map.resize();
-        map.fitBounds(bounds, { padding: 40, duration: 0 });
-        const fitZoom = map.getZoom();
-        map.setMinZoom(fitZoom - 2);
-        map.setMaxZoom(fitZoom + 6);
-      });
+      if (boundsRef) {
+        boundsRef.current = bounds;
+      }
+      const resizeTargetEl = mapContainerRef.current?.parentElement ?? mapContainerRef.current;
+      if (resizeTargetEl) {
+        const w = resizeTargetEl.clientWidth;
+        const h = resizeTargetEl.clientHeight;
+        if (!didInitialFitRef.current && w > 50 && h > 50) {
+          didInitialFitRef.current = true;
+          doInitialFit(map, bounds);
+        }
+      }
       map.scrollZoom.enable();
       map.doubleClickZoom.enable();
       map.dragPan.enable();
@@ -512,9 +560,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         isClampingRef.current = false;
       };
       map.on("moveend", clampToBounds);
-      if (boundsRef) {
-        boundsRef.current = bounds;
-      }
       if (defaultViewRef) {
         const center = map.getCenter();
         defaultViewRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() };
@@ -547,6 +592,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     defaultViewRef,
     boundsRef,
     extent,
+    containerReady,
   ]);
 
   const hoverPlayer = hoverState ? playerById.get(hoverState.userId) : null;
