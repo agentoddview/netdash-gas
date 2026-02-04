@@ -977,6 +977,7 @@ export const globalStyles = `
   .maplibre-container {
     position: absolute;
     inset: 0;
+    touch-action: none;
   }
 
   .maplibre-container canvas {

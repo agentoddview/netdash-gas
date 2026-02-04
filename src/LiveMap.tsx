@@ -146,6 +146,18 @@ const LiveMap: React.FC<LiveMapProps> = ({
     }
   }, []);
 
+  const handleZoomIn = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({ zoom: Math.min(map.getMaxZoom(), map.getZoom() + 1), duration: 200 });
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({ zoom: Math.max(map.getMinZoom(), map.getZoom() - 1), duration: 200 });
+  }, []);
+
   const mapContent = (
     <div className="map-wrapper">
       <div className="map-toolbar">
@@ -186,10 +198,10 @@ const LiveMap: React.FC<LiveMapProps> = ({
         </div>
         <div className="map-overlay-ui">
           <div className="map-controls">
-            <button onClick={() => mapRef.current?.zoomIn()} title="Zoom in">
+            <button onClick={handleZoomIn} title="Zoom in">
               <Plus size={16} />
             </button>
-            <button onClick={() => mapRef.current?.zoomOut()} title="Zoom out">
+            <button onClick={handleZoomOut} title="Zoom out">
               <Minus size={16} />
             </button>
             <button onClick={handleResetView} title="Reset view">

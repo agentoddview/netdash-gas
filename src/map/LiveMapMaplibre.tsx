@@ -425,8 +425,23 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         },
       });
 
+      const padLng = (extent.maxLng - extent.minLng) * 0.08;
+      const padLat = (extent.maxLat - extent.minLat) * 0.08;
+      const paddedBounds: maplibregl.LngLatBoundsLike = [
+        [extent.minLng - padLng, extent.minLat - padLat],
+        [extent.maxLng + padLng, extent.maxLat + padLat],
+      ];
+
       map.fitBounds(bounds, { padding: 40, duration: 0 });
-      map.setMaxBounds(bounds);
+      map.setMaxBounds(paddedBounds);
+      (map as { setMaxBoundsViscosity?: (value: number) => void }).setMaxBoundsViscosity?.(0.75);
+
+      map.scrollZoom.enable();
+      map.doubleClickZoom.enable();
+      map.dragPan.enable();
+      map.touchZoomRotate.enable();
+      map.touchZoomRotate.disableRotation();
+      map.dragRotate.disable();
       if (boundsRef) {
         boundsRef.current = bounds;
       }
