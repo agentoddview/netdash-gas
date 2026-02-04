@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Server } from "./dashboard";
+import maplibregl from "maplibre-gl";
 import LiveMapMaplibre, {
   type DotSize,
   type LiveMapPlayer,
-  WORLD_BOUNDS,
 } from "./map/LiveMapMaplibre";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { Maximize2, Minus, Plus, RotateCcw, Settings } from "lucide-react";
@@ -54,6 +54,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   const [zoomToCursor, setZoomToCursor] = useState(true);
   const mapRef = useRef<MapLibreMap | null>(null);
   const defaultViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const boundsRef = useRef<maplibregl.LngLatBoundsLike | null>(null);
 
   useEffect(() => {
     if (!selectedServerId && servers[0]) {
@@ -139,7 +140,10 @@ const LiveMap: React.FC<LiveMapProps> = ({
   const handleResetView = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.fitBounds(WORLD_BOUNDS, { padding: 40, duration: 450 });
+    const bounds = boundsRef.current;
+    if (bounds) {
+      map.fitBounds(bounds, { padding: 40, duration: 450 });
+    }
   }, []);
 
   const mapContent = (
@@ -172,6 +176,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
           zoomToCursor={zoomToCursor}
           mapRef={mapRef}
           defaultViewRef={defaultViewRef}
+          boundsRef={boundsRef}
         />
         <div className="map-overlay">
           {!hasServers && <div className="muted small map-empty">No servers available.</div>}

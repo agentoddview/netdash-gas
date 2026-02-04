@@ -39,6 +39,7 @@ export type LiveMapMaplibreProps = {
   zoomToCursor?: boolean;
   mapRef?: React.MutableRefObject<MapLibreMap | null>;
   defaultViewRef?: React.MutableRefObject<{ center: [number, number]; zoom: number } | null>;
+  boundsRef?: React.MutableRefObject<maplibregl.LngLatBoundsLike | null>;
 };
 
 type HoverState = {
@@ -52,34 +53,46 @@ type PlayerFeatureProperties = {
   color: string;
 };
 
-const WORLD_MIN_X = 0;
-const WORLD_MAX_X = 1000;
-const WORLD_MIN_Y = 0;
-const WORLD_MAX_Y = 1000;
+const MAP_IMAGE_URL = "/map/base.png";
+const LAT_SPAN = 10;
 
-export const WORLD_BOUNDS: maplibregl.LngLatBoundsLike = [
-  [WORLD_MIN_X, WORLD_MIN_Y],
-  [WORLD_MAX_X, WORLD_MAX_Y],
-];
-
-const IMAGE_COORDS: [[number, number], [number, number], [number, number], [number, number]] = [
-  [WORLD_MIN_X, WORLD_MAX_Y],
-  [WORLD_MAX_X, WORLD_MAX_Y],
-  [WORLD_MAX_X, WORLD_MIN_Y],
-  [WORLD_MIN_X, WORLD_MIN_Y],
-];
+type Extent = {
+  minLng: number;
+  maxLng: number;
+  minLat: number;
+  maxLat: number;
+};
 
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 6;
 const ZOOM_FACTOR = 1.1;
-const BASE_CENTER: [number, number] = [WORLD_MAX_X / 2, WORLD_MAX_Y / 2];
+const clamp01 = (value: number) => {
+  if (Number.isNaN(value)) return 0;
+  return Math.min(1, Math.max(0, value));
+};
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const loadMapExtent = async (): Promise<Extent> => {
+  const img = new Image();
+  img.src = MAP_IMAGE_URL;
+  await img.decode();
+  const aspect = img.naturalWidth / img.naturalHeight;
+  const lngSpan = LAT_SPAN * aspect;
+  return { minLng: 0, maxLng: lngSpan, minLat: 0, maxLat: LAT_SPAN };
+};
 
-const toWorldCoords = (mapX: number, mapY: number) => {
-  const mx = clamp(mapX, 0, 1);
-  const my = clamp(mapY, 0, 1);
-  return [mx * WORLD_MAX_X, (1 - my) * WORLD_MAX_Y] as [number, number];
+const getImageCoords = (extent: Extent): [[number, number], [number, number], [number, number], [number, number]] => [
+  [extent.minLng, extent.maxLat],
+  [extent.maxLng, extent.maxLat],
+  [extent.maxLng, extent.minLat],
+  [extent.minLng, extent.minLat],
+];
+
+const toWorldCoords = (mapX: number, mapY: number, extent: Extent) => {
+  const mx = clamp01(mapX);
+  const my = clamp01(mapY);
+  const lng = extent.minLng + mx * (extent.maxLng - extent.minLng);
+  const lat = extent.minLat + (1 - my) * (extent.maxLat - extent.minLat);
+  return [lng, lat] as [number, number];
 };
 
 const buildBaseStyle = (background: string): StyleSpecification => ({
@@ -104,12 +117,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   zoomToCursor = true,
   mapRef: externalMapRef,
   defaultViewRef,
+  boundsRef,
 }) => {
   const { theme } = useTheme();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const internalMapRef = useRef<MapLibreMap | null>(null);
   const mapRef = externalMapRef ?? internalMapRef;
   const [mapReady, setMapReady] = useState(false);
+  const [extent, setExtent] = useState<Extent | null>(null);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
   const hoverRef = useRef<HoverState | null>(null);
@@ -125,6 +140,20 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
+
+  useEffect(() => {
+    let cancelled = false;
+    loadMapExtent()
+      .then((next) => {
+        if (!cancelled) setExtent(next);
+      })
+      .catch(() => {
+        if (!cancelled) setExtent({ minLng: 0, maxLng: LAT_SPAN, minLat: 0, maxLat: LAT_SPAN });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     selectedUserIdRef.current = selectedUserId;
@@ -152,13 +181,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const featureCollection = useMemo<
     GeoJSON.FeatureCollection<GeoJSON.Point, PlayerFeatureProperties>
   >(() => {
+    if (!extent) return { type: "FeatureCollection", features: [] };
     const features = players
       .map((player) => {
         const mapX = player.position?.mapX;
         const mapY = player.position?.mapY;
         if (typeof mapX !== "number" || typeof mapY !== "number") return null;
         if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-        const [lng, lat] = toWorldCoords(mapX, mapY);
+        const [lng, lat] = toWorldCoords(mapX, mapY, extent);
         const isPassenger = player.role === "Passenger" || player.team === "Passenger";
         const color = isPassenger
           ? "#ffffff"
@@ -171,7 +201,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       })
       .filter(Boolean) as GeoJSON.Feature<GeoJSON.Point, PlayerFeatureProperties>[];
     return { type: "FeatureCollection", features };
-  }, [players]);
+  }, [players, extent]);
 
   useEffect(() => {
     featureCollectionRef.current = featureCollection;
@@ -204,13 +234,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, []);
 
   const getPlayerCoords = useCallback((userId: number) => {
+    if (!extent) return null;
     const player = playerByIdRef.current.get(userId);
     const mapX = player?.position?.mapX;
     const mapY = player?.position?.mapY;
     if (typeof mapX !== "number" || typeof mapY !== "number") return null;
     if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-    return toWorldCoords(mapX, mapY);
-  }, []);
+    return toWorldCoords(mapX, mapY, extent);
+  }, [extent]);
 
   useEffect(() => {
     if (!followSelected || selectedUserId === null) return;
@@ -284,12 +315,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || mapRef.current) return;
+    if (!container || mapRef.current || !extent) return;
 
     const map = new maplibregl.Map({
       container,
       style: buildBaseStyle(backgroundColor),
-      center: BASE_CENTER,
+      center: [
+        (extent.minLng + extent.maxLng) / 2,
+        (extent.minLat + extent.maxLat) / 2,
+      ],
       zoom: 0,
       minZoom: MIN_ZOOM,
       maxZoom: MAX_ZOOM,
@@ -345,11 +379,16 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     };
 
     map.on("load", () => {
+      const imageCoords = getImageCoords(extent);
+      const bounds: maplibregl.LngLatBoundsLike = [
+        [extent.minLng, extent.minLat],
+        [extent.maxLng, extent.maxLat],
+      ];
       // TODO: Replace this image source with raster tiles for higher-res zoom.
       map.addSource("base-image", {
         type: "image",
         url: "/map/base.png",
-        coordinates: IMAGE_COORDS,
+        coordinates: imageCoords,
       });
       map.addLayer({
         id: "base-image-layer",
@@ -386,8 +425,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         },
       });
 
-      map.fitBounds(WORLD_BOUNDS, { padding: 40, duration: 0 });
-      map.setMaxBounds(WORLD_BOUNDS);
+      map.fitBounds(bounds, { padding: 40, duration: 0 });
+      map.setMaxBounds(bounds);
+      if (boundsRef) {
+        boundsRef.current = bounds;
+      }
       if (defaultViewRef) {
         const center = map.getCenter();
         defaultViewRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() };
@@ -407,7 +449,16 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       mapRef.current = null;
       setMapReady(false);
     };
-  }, [backgroundColor, borderColor, highlightColor, mapRef, updateHoverState, defaultViewRef]);
+  }, [
+    backgroundColor,
+    borderColor,
+    highlightColor,
+    mapRef,
+    updateHoverState,
+    defaultViewRef,
+    boundsRef,
+    extent,
+  ]);
 
   const hoverPlayer = hoverState ? playerById.get(hoverState.userId) : null;
   const milesValue = typeof hoverPlayer?.miles === "number" ? hoverPlayer.miles : 0;
