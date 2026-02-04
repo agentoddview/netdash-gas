@@ -9,6 +9,9 @@ import AppShell from "./components/AppShell";
 import ServerModerationModal from "./components/ServerModerationModal";
 
 const API_BASE = import.meta.env.VITE_API_URL;
+const DEFAULT_SPLIT = 0.34;
+const SPLIT_KEY = "netdash.split.server";
+const clampSplit = (value: number) => Math.min(0.55, Math.max(0.18, value));
 const ServerDetailPage: React.FC = () => {
   const { serverId: routeServerId } = useParams<{ serverId: string }>();
   const navigate = useNavigate();
@@ -17,12 +20,25 @@ const ServerDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(routeServerId ?? null);
-  const [split, setSplit] = useState(0.32);
+  const [split, setSplit] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SPLIT_KEY);
+      const parsed = saved ? Number(saved) : NaN;
+      if (Number.isFinite(parsed)) return clampSplit(parsed);
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_SPLIT;
+  });
   const [dragging, setDragging] = useState(false);
   const contentGridRef = useRef<HTMLDivElement | null>(null);
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const resizeHandleRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const resizeRafRef = useRef<number | null>(null);
+  const [resizeTick, setResizeTick] = useState(0);
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
@@ -47,6 +63,26 @@ const ServerDetailPage: React.FC = () => {
     (playerId: number) => applySelection("list", (current) => (current === playerId ? null : playerId)),
     [applySelection]
   );
+
+  const scheduleResize = useCallback(() => {
+    if (resizeRafRef.current !== null) return;
+    resizeRafRef.current = requestAnimationFrame(() => {
+      resizeRafRef.current = null;
+      setResizeTick((tick) => tick + 1);
+    });
+  }, []);
+
+  const handleStartDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(true);
+    pointerIdRef.current = e.pointerId;
+    resizeHandleRef.current?.setPointerCapture(e.pointerId);
+  }, []);
+
+  const handleResetSplit = useCallback(() => {
+    setSplit(DEFAULT_SPLIT);
+    scheduleResize();
+  }, [scheduleResize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,22 +151,51 @@ const ServerDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (!dragging) return;
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
+      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
       if (!contentGridRef.current) return;
       const rect = contentGridRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const ratio = x / rect.width;
-      const clamped = Math.min(0.55, Math.max(0.18, ratio));
+      const clamped = clampSplit(ratio);
       setSplit(clamped);
+      scheduleResize();
     };
-    const onUp = () => setDragging(false);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    const onUp = (e: PointerEvent) => {
+      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
+      setDragging(false);
+      if (resizeHandleRef.current && pointerIdRef.current !== null) {
+        try {
+          resizeHandleRef.current.releasePointerCapture(pointerIdRef.current);
+        } catch {
+          // ignore capture release errors
+        }
+      }
+      pointerIdRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
     };
-  }, [dragging]);
+  }, [dragging, scheduleResize]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SPLIT_KEY, String(split));
+    } catch {
+      // ignore storage errors
+    }
+  }, [split]);
+
+  useEffect(() => {
+    return () => {
+      if (resizeRafRef.current !== null) {
+        cancelAnimationFrame(resizeRafRef.current);
+      }
+    };
+  }, []);
 
   const currentServer = useMemo<Server | undefined>(() => {
     if (!playersState) return undefined;
@@ -199,7 +264,7 @@ const ServerDetailPage: React.FC = () => {
         className="content-grid"
         ref={contentGridRef}
         style={{
-          gridTemplateColumns: `minmax(240px, ${split}fr) 12px minmax(0, ${(1 - split).toFixed(2)}fr)`,
+          gridTemplateColumns: `minmax(240px, ${split}fr) 14px minmax(0, ${(1 - split).toFixed(2)}fr)`,
         }}
       >
         <section className="panel panel-servers">
@@ -253,10 +318,9 @@ const ServerDetailPage: React.FC = () => {
 
         <div
           className={`resize-handle ${dragging ? "dragging" : ""}`}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
+          ref={resizeHandleRef}
+          onPointerDown={handleStartDrag}
+          onDoubleClick={handleResetSplit}
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize panels"
@@ -274,6 +338,7 @@ const ServerDetailPage: React.FC = () => {
             highlightedPlayerId={highlightedPlayerId}
             onSelectPlayer={handleSelectPlayerFromMap}
             followSelected={selectionSource === "list"}
+            resizeKey={resizeTick}
             isFullscreen={isMapFullscreen}
             onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
             onExitFullscreen={() => setIsMapFullscreen(false)}

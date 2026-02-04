@@ -151,8 +151,24 @@ const DashboardPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
-  const [split, setSplit] = useState(0.32); // fraction of width for player list
+  const DEFAULT_SPLIT = 0.34;
+  const SPLIT_KEY = "netdash.split.main";
+  const clampSplit = (value: number) => Math.min(0.55, Math.max(0.18, value));
+  const [split, setSplit] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SPLIT_KEY);
+      const parsed = saved ? Number(saved) : NaN;
+      if (Number.isFinite(parsed)) return clampSplit(parsed);
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_SPLIT;
+  }); // fraction of width for player list
   const [dragging, setDragging] = useState(false);
+  const resizeHandleRef = useRef<HTMLDivElement | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const resizeRafRef = useRef<number | null>(null);
+  const [resizeTick, setResizeTick] = useState(0);
   const contentGridRef = useRef<HTMLDivElement | null>(null);
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
@@ -333,30 +349,74 @@ const DashboardPage: React.FC = () => {
   const avatarUrl = (userId: number) => avatarMap[userId] || headshotApiUrl(userId);
   const canModerateServers = !!user?.permissions?.canModerate;
   const handleSelectServer = useCallback((id: string) => setSelectedServerId(id), []);
-  const handleStartDrag = (e: React.MouseEvent) => {
+  const scheduleResize = useCallback(() => {
+    if (resizeRafRef.current !== null) return;
+    resizeRafRef.current = requestAnimationFrame(() => {
+      resizeRafRef.current = null;
+      setResizeTick((tick) => tick + 1);
+    });
+  }, []);
+
+  const handleStartDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragging(true);
-  };
+    pointerIdRef.current = e.pointerId;
+    resizeHandleRef.current?.setPointerCapture(e.pointerId);
+  }, []);
+
+  const handleResetSplit = useCallback(() => {
+    setSplit(DEFAULT_SPLIT);
+    scheduleResize();
+  }, [DEFAULT_SPLIT, scheduleResize]);
   const roleEntries = summary?.onlineByRole ? Object.entries(summary.onlineByRole) : [];
 
   useEffect(() => {
     if (!dragging) return;
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
+      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
       if (!contentGridRef.current) return;
       const rect = contentGridRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const ratio = x / rect.width;
-      const clamped = Math.min(0.55, Math.max(0.18, ratio));
+      const clamped = clampSplit(ratio);
       setSplit(clamped);
+      scheduleResize();
     };
-    const onUp = () => setDragging(false);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    const onUp = (e: PointerEvent) => {
+      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
+      setDragging(false);
+      if (resizeHandleRef.current && pointerIdRef.current !== null) {
+        try {
+          resizeHandleRef.current.releasePointerCapture(pointerIdRef.current);
+        } catch {
+          // ignore capture release errors
+        }
+      }
+      pointerIdRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
     };
-  }, [dragging]);
+  }, [dragging, scheduleResize]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SPLIT_KEY, String(split));
+    } catch {
+      // ignore storage errors
+    }
+  }, [split]);
+
+  useEffect(() => {
+    return () => {
+      if (resizeRafRef.current !== null) {
+        cancelAnimationFrame(resizeRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!highlightedPlayerId) return;
@@ -414,7 +474,7 @@ const DashboardPage: React.FC = () => {
         className="content-grid"
         ref={contentGridRef}
         style={{
-          gridTemplateColumns: `minmax(240px, ${split}fr) 12px minmax(0, ${(1 - split).toFixed(
+          gridTemplateColumns: `minmax(240px, ${split}fr) 14px minmax(0, ${(1 - split).toFixed(
             2
           )}fr)`,
         }}
@@ -547,7 +607,9 @@ const DashboardPage: React.FC = () => {
 
         <div
           className={`resize-handle ${dragging ? "dragging" : ""}`}
-          onMouseDown={handleStartDrag}
+          ref={resizeHandleRef}
+          onPointerDown={handleStartDrag}
+          onDoubleClick={handleResetSplit}
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize panels"
@@ -565,6 +627,7 @@ const DashboardPage: React.FC = () => {
             highlightedPlayerId={highlightedPlayerId}
             onSelectPlayer={handleSelectPlayerFromMap}
             followSelected={selectionSource === "list"}
+            resizeKey={resizeTick}
             isFullscreen={isMapFullscreen}
             onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
             onExitFullscreen={() => setIsMapFullscreen(false)}
@@ -797,7 +860,7 @@ export const globalStyles = `
     display: grid;
     grid-template-columns: minmax(240px, 0.35fr) 12px minmax(0, 0.65fr);
     gap: 12px;
-    align-items: start;
+    align-items: stretch;
     position: relative;
   }
 
@@ -915,13 +978,10 @@ export const globalStyles = `
     display: flex;
     flex-direction: column;
     gap: 12px;
-    align-self: start;
-    height: 620px;
-  }
-
-  .map-panel,
-  .map-container {
-    min-height: 0;
+    align-self: stretch;
+    min-height: 520px;
+    height: 100%;
+    min-width: 0;
   }
 
   .map-wrapper {
@@ -939,11 +999,9 @@ export const globalStyles = `
   .map-container {
     width: 100%;
     height: 100%;
-    min-height: 520px;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    min-height: 0;
+    min-width: 0;
+    flex: 1 1 auto;
     overflow: hidden;
     position: relative;
     background: #000;
@@ -970,21 +1028,14 @@ export const globalStyles = `
   .map-viewport {
     position: relative;
     width: 100%;
-    height: auto;
-    max-width: 100%;
-    max-height: 100%;
-    aspect-ratio: 15469 / 9504;
-    border-radius: inherit;
+    height: 100%;
+    min-height: 420px;
+    min-width: 0;
+    border-radius: 16px;
+    display: block;
     overflow: hidden;
     background: #050814;
     overscroll-behavior: contain;
-  }
-
-  @media (min-aspect-ratio: 15469 / 9504) {
-    .map-viewport {
-      width: auto;
-      height: 100%;
-    }
   }
 
   .live-map-root {
@@ -1505,18 +1556,54 @@ export const globalStyles = `
   }
 
   .resize-handle {
-    width: 12px;
+    position: relative;
+    width: 14px;
+    height: 100%;
+    align-self: stretch;
+    justify-self: stretch;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.02);
     border: 1px solid var(--border);
     cursor: col-resize;
+    touch-action: none;
+    user-select: none;
     transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .resize-handle::before {
+    content: "";
+    position: absolute;
+    top: 16px;
+    bottom: 16px;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-0.5px);
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+  }
+
+  .resize-handle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 6px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 2px, transparent 3px);
+    background-size: 6px 10px;
+    background-repeat: repeat-y;
+    opacity: 0.8;
   }
 
   .resize-handle:hover,
   .resize-handle.dragging {
-    background: rgba(76, 169, 255, 0.15);
-    border-color: rgba(76, 169, 255, 0.5);
+    background: rgba(96, 165, 250, 0.08);
+    border-color: rgba(96, 165, 250, 0.5);
+  }
+
+  .resize-handle:active {
+    background: rgba(96, 165, 250, 0.12);
   }
 
   @media (max-width: 720px) {

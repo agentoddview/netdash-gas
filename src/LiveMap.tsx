@@ -19,6 +19,7 @@ export type LiveMapProps = {
   onExitFullscreen?: () => void;
   formatServerId?: (id: string) => string;
   followSelected?: boolean;
+  resizeKey?: number;
 };
 
 const DOT_SIZE_KEY = "net-dashboard.dotSize";
@@ -48,6 +49,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   onExitFullscreen,
   formatServerId,
   followSelected = false,
+  resizeKey,
 }) => {
   const [dotSize, setDotSize] = useState<DotSize>("medium");
   const [showSettings, setShowSettings] = useState(false);
@@ -145,6 +147,15 @@ const LiveMap: React.FC<LiveMapProps> = ({
       map.fitBounds(bounds, { padding: 40, duration: 450 });
     }
   }, []);
+
+  useEffect(() => {
+    if (resizeKey === undefined) return;
+    const map = mapRef.current;
+    if (!map) return;
+    requestAnimationFrame(() => {
+      map.resize();
+    });
+  }, [resizeKey]);
 
   const handleZoomIn = useCallback(() => {
     const map = mapRef.current;
