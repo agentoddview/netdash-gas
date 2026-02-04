@@ -124,6 +124,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const mapRef = externalMapRef ?? internalMapRef;
   const [mapReady, setMapReady] = useState(false);
   const [extent, setExtent] = useState<Extent | null>(null);
+  const didInitialFitRef = useRef(false);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
   const hoverRef = useRef<HoverState | null>(null);
@@ -139,6 +140,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
+
+  const doInitialFit = (map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike) => {
+    map.resize();
+    map.fitBounds(bounds, { padding: 40, duration: 0 });
+    const fitZoom = map.getZoom();
+    map.setMinZoom(Math.max(fitZoom - 3, -2));
+    map.setMaxZoom(fitZoom + 10);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -301,7 +310,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const current = activeMap.getZoom();
       const delta = wheelAccum;
       wheelAccum = 0;
-      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current + delta));
+      const minZoom = activeMap.getMinZoom();
+      const maxZoom = activeMap.getMaxZoom();
+      const next = Math.max(minZoom, Math.min(maxZoom, current + delta));
       if (next === current) return;
       if (zoomToCursor && lastWheelLngLat) {
         activeMap.zoomTo(next, { around: lastWheelLngLat, duration: 80 });
@@ -317,7 +328,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const rect = container.getBoundingClientRect();
       const point = new maplibregl.Point(event.clientX - rect.left, event.clientY - rect.top);
       lastWheelLngLat = activeMap.unproject(point);
-      const step = event.deltaY < 0 ? 0.25 : -0.25;
+      const step = event.deltaY < 0 ? 0.35 : -0.35;
       wheelAccum += step;
       if (rafId === null) {
         rafId = requestAnimationFrame(applyWheel);
@@ -362,7 +373,16 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     map.dragRotate.disable();
 
     const resizeObserver = new ResizeObserver(() => {
-      map.resize();
+      const activeMap = mapRef.current;
+      const el = mapContainerRef.current;
+      if (!activeMap || !el) return;
+      activeMap.resize();
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (!didInitialFitRef.current && w > 50 && h > 50 && boundsRef?.current) {
+        didInitialFitRef.current = true;
+        doInitialFit(activeMap, boundsRef.current);
+      }
     });
     resizeObserver.observe(container);
     requestAnimationFrame(() => {

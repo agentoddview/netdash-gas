@@ -934,6 +934,7 @@ export const globalStyles = `
   .map-container {
     width: 100%;
     height: 100%;
+    min-height: 0;
     min-height: 520px;
     overflow: hidden;
     position: relative;
