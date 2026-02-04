@@ -917,6 +917,7 @@ export const globalStyles = `
     gap: 12px;
     align-self: start;
     min-height: 0;
+    height: 620px;
   }
 
   .map-wrapper {
