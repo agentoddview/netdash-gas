@@ -1,0 +1,36 @@
+import { Routes, Route, Navigate } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import DashboardPage from "./dashboard";
+import SettingsPage from "./SettingsPage";
+import ServersPage from "./ServersPage";
+import ServerDetailPage from "./ServerDetailPage";
+import AuthGate from "./AuthGate";
+import { ThemeProvider } from "./ThemeContext";
+import AdminUsersPage from "./AdminUsersPage";
+import PlayersPage from "./PlayersPage";
+import PlayerDetailPage from "./PlayerDetailPage";
+import StatisticsPage from "./StatisticsPage";
+
+const queryClient = new QueryClient();
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <AuthGate>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/servers" element={<ServersPage />} />
+            <Route path="/servers/:serverId" element={<ServerDetailPage />} />
+            <Route path="/players" element={<PlayersPage />} />
+            <Route path="/players/:robloxUserId" element={<PlayerDetailPage />} />
+            <Route path="/statistics" element={<StatisticsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AuthGate>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}

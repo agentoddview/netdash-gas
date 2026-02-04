@@ -1,0 +1,916 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import AppShell from "./components/AppShell";
+import LiveMap from "./LiveMap";
+import { Avatar } from "./components/Avatar";
+import { globalStyles, type Player, type Server } from "./dashboard";
+import { usePlayerDetail } from "./hooks/usePlayerDetail";
+import { useAvatar } from "./hooks/useAvatar";
+import { useLivePlayers } from "./hooks/useLivePlayers";
+import { usePlayerCashLog } from "./hooks/usePlayerCashLog";
+import { usePlayerEntitlements } from "./hooks/usePlayerEntitlements";
+import { useEntitlementsCatalog } from "./hooks/useEntitlementsCatalog";
+import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog";
+import { buildJoinUrl } from "./utils/joinUrl";
+import { groupRankLabel, nameColorForPlayer } from "./utils/nameColor";
+import {
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+const playerDetailStyles = `
+  .detail-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .detail-table th,
+  .detail-table td {
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+
+  .detail-table tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .table-muted {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .inline-error {
+    margin: 0;
+    color: #fca5a5;
+    font-size: 13px;
+  }
+
+  .source-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 12px;
+    text-transform: capitalize;
+  }
+
+  .source-join {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
+  }
+
+  .source-interval {
+    background: rgba(56, 189, 248, 0.15);
+    color: #38bdf8;
+  }
+
+  .source-purchase {
+    background: rgba(249, 115, 22, 0.15);
+    color: #fb923c;
+  }
+
+  .cash-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .cash-value {
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .cash-time {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .cash-chart {
+    height: 200px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  .cash-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+
+  .cash-page-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cash-page-select {
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+  }
+
+  .cash-page-btn {
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .cash-page-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .entitlement-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 10px;
+  }
+
+  .entitlement-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 13px;
+  }
+
+  .entitlement-toggle input {
+    width: 16px;
+    height: 16px;
+    accent-color: #4b7cff;
+  }
+
+  .entitlement-group {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    background: rgba(255, 255, 255, 0.02);
+    display: grid;
+    gap: 8px;
+  }
+
+  .entitlement-stack {
+    display: grid;
+    gap: 10px;
+  }
+
+  .entitlement-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .entitlement-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+  }
+
+  .ownership-badge {
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 12px;
+  }
+
+  .ownership-owned {
+    background: rgba(34, 197, 94, 0.15);
+    color: #22c55e;
+  }
+
+  .ownership-access {
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+  }
+
+  .ownership-none {
+    background: rgba(148, 163, 184, 0.2);
+    color: var(--muted);
+  }
+
+  .wrap-list {
+    display: grid;
+    gap: 6px;
+    padding-left: 12px;
+  }
+
+  .wrap-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+
+  .wrap-name {
+    font-weight: 500;
+  }
+
+  .entitlement-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .entitlement-subtitle {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .ownership-muted {
+    opacity: 0.8;
+  }
+
+  .entitlement-group-muted {
+    opacity: 0.75;
+  }
+
+  .wrap-row-muted {
+    opacity: 0.75;
+  }
+`;
+
+const formatPlayTime = (totalSeconds: number) => {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return "0m";
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  if (hours === 0) return `${minutes}m`;
+  return `${hours}h ${minutes}m`;
+};
+
+const formatDate = (value: string | null) => {
+  if (!value) return "Unknown";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+};
+
+const formatEpochSeconds = (value: number | null | undefined) => {
+  if (!value || value <= 0) return "-";
+  const date = new Date(value * 1000);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString();
+};
+
+const formatEpochShort = (value: number | null | undefined) => {
+  if (!value || value <= 0) return "-";
+  const date = new Date(value * 1000);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+};
+
+const formatNumber = (value: unknown): string => {
+  if (value === null || value === undefined) return "—";
+  const numeric = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric)) {
+    if (numeric === Infinity) return "∞";
+    if (numeric === -Infinity) return "-∞";
+    return "—";
+  }
+  if (Number.isNaN(numeric)) return "—";
+  return numeric.toLocaleString();
+};
+
+const humanizeKey = (value: string) => {
+  if (!value) return "-";
+  const cleaned = value.replace(/^wrap:/i, "").replace(/^bus:/i, "");
+  const tokens = cleaned.split(":").filter(Boolean);
+  const last = tokens[tokens.length - 1] ?? cleaned;
+  const withSpaces = last
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .trim();
+  return withSpaces
+    .split(" ")
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part))
+    .join(" ");
+};
+
+const formatBusTitle = (key: string) => {
+  const cleaned = key.replace(/^bus:/i, "");
+  const parts = cleaned.split(":");
+  const last = parts[parts.length - 1] ?? cleaned;
+  const match = /^(\d+)(.*)$/.exec(last);
+  if (match) {
+    const suffix = match[2].trim();
+    return `${match[1]}${suffix ? ` ${suffix}` : ""}`;
+  }
+  return humanizeKey(last);
+};
+
+const PlayerDetailPage: React.FC = () => {
+  const { robloxUserId } = useParams<{ robloxUserId: string }>();
+  const playerId = Number(robloxUserId);
+  const navigate = useNavigate();
+  const { data, loading, error, refetch } = usePlayerDetail(robloxUserId ?? "");
+  const { avatarUrl } = useAvatar(playerId);
+  const { data: livePlayers, loading: liveLoading } = useLivePlayers();
+  const cashLogQuery = usePlayerCashLog(playerId, 500);
+  const entitlementsQuery = usePlayerEntitlements(playerId);
+  const catalogQuery = useEntitlementsCatalog();
+  const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
+  const [showAllEntitlements, setShowAllEntitlements] = useState(false);
+  const [cashPage, setCashPage] = useState(1);
+  const [cashPageSize, setCashPageSize] = useState(50);
+
+  useEffect(() => {
+    if (data?.currentServer?.id) {
+      setSelectedServerId(data.currentServer.id);
+    }
+  }, [data?.currentServer?.id]);
+
+  useEffect(() => {
+    setCashPage(1);
+  }, [playerId, cashPageSize]);
+
+  const liveServerForPlayer = useMemo(() => {
+    if (!livePlayers?.servers?.length || !Number.isFinite(playerId)) return null;
+    return livePlayers.servers.find((server) =>
+      (server.players || []).some((p) => p.userId === playerId)
+    );
+  }, [livePlayers, playerId]);
+
+  const mapServers: Server[] = useMemo(() => {
+    if (liveServerForPlayer) {
+      const playersForServer = (liveServerForPlayer.players || []).filter((p) => p.userId === playerId);
+      return [{ ...liveServerForPlayer, players: playersForServer }];
+    }
+
+    if (data?.currentStats && data.currentServer && Number.isFinite(playerId)) {
+      const position = data.currentStats.position;
+      const fallbackPlayer: Player = {
+        userId: playerId,
+        username: data.username,
+        displayName: data.displayName,
+        role: data.currentStats.role || "",
+        team: data.currentStats.role || "Passenger",
+        teamColor: null,
+        rank: String(data.groupRank),
+        miles: data.currentStats.miles ?? null,
+        cash: data.currentStats.cash ?? null,
+        status: data.isOnline ? "Online" : "Offline",
+        joinedAt: data.lastSeenAt,
+        position: position
+          ? {
+              worldX: position.x ?? null,
+              worldZ: position.z ?? null,
+              mapX: position.x ?? null,
+              mapY: position.z ?? null,
+            }
+          : null,
+      };
+
+      const server: Server = {
+        serverId: data.currentServer.id,
+        placeId: data.currentServer.placeId,
+        jobId: data.currentServer.jobId,
+        updatedAt: data.lastSeenAt,
+        players: [fallbackPlayer],
+      };
+      return [server];
+    }
+
+    return [];
+  }, [data, liveServerForPlayer, playerId]);
+
+  useEffect(() => {
+    if (!selectedServerId && mapServers[0]) {
+      setSelectedServerId(mapServers[0].serverId);
+    }
+  }, [mapServers, selectedServerId]);
+
+  const cashRows = useMemo(() => cashLogQuery.data ?? [], [cashLogQuery.data]);
+  const sortedCashRows = useMemo(
+    () => [...cashRows].sort((a, b) => b.ts - a.ts),
+    [cashRows]
+  );
+  const cashRowsWithDelta = useMemo(
+    () =>
+      sortedCashRows.map((row, idx) => {
+        const next = sortedCashRows[idx + 1];
+        const delta = next ? row.cash - next.cash : null;
+        return { row, delta };
+      }),
+    [sortedCashRows]
+  );
+  const totalCashPages = useMemo(
+    () => Math.max(1, Math.ceil(sortedCashRows.length / cashPageSize)),
+    [sortedCashRows.length, cashPageSize]
+  );
+  const pagedCashRows = useMemo(() => {
+    const start = (cashPage - 1) * cashPageSize;
+    const end = start + cashPageSize;
+    return cashRowsWithDelta.slice(start, end);
+  }, [cashPage, cashPageSize, cashRowsWithDelta]);
+  useEffect(() => {
+    setCashPage((current) => (current > totalCashPages ? totalCashPages : current));
+  }, [totalCashPages]);
+  const cashChartData = useMemo(() => {
+    return [...cashRows]
+      .slice()
+      .sort((a, b) => a.ts - b.ts)
+      .map((row) => ({ t: row.ts, cash: row.cash }));
+  }, [cashRows]);
+
+  const catalogBuses = useMemo(() => {
+    if (catalogQuery.data?.buses?.length) {
+      return catalogQuery.data.buses.map((bus) => ({
+        key: bus.key,
+        name: bus.name ?? formatBusTitle(bus.key),
+        wraps: (bus.wraps ?? []).map((wrap) => ({
+          key: wrap.key,
+          name: wrap.name ?? humanizeKey(wrap.key),
+          busKey: wrap.busKey ?? bus.key,
+        })),
+      })) as CatalogBus[];
+    }
+    return entitlementsCatalog;
+  }, [catalogQuery.data]);
+
+  const entitlementMap = useMemo(() => {
+    const map = new Map<string, { owned: boolean; access: boolean; lastChangedAt?: number }>();
+    entitlementsQuery.data?.buses?.forEach((bus) => {
+      map.set(bus.key, {
+        owned: bus.owned,
+        access: bus.access,
+        lastChangedAt: bus.lastChangedAt,
+      });
+    });
+    entitlementsQuery.data?.wraps?.forEach((wrap) => {
+      if (wrap.key === "wrap:ALL:No Wrap") return;
+      map.set(wrap.key, {
+        owned: wrap.owned,
+        access: wrap.access,
+        lastChangedAt: wrap.lastChangedAt,
+      });
+    });
+    return map;
+  }, [entitlementsQuery.data]);
+
+  const mergedEntitlements = useMemo(() => {
+    const filteredCatalog = catalogBuses.filter((bus) => {
+      const lowered = bus.key.toLowerCase();
+      const name = bus.name.toLowerCase();
+      if (lowered.includes("unassigned") || name.includes("unassigned")) return false;
+      return true;
+    });
+    return filteredCatalog.map((bus) => {
+      const busEntitlement = entitlementMap.get(bus.key);
+      const mergedBus = {
+        ...bus,
+        owned: busEntitlement?.owned ?? false,
+        access: busEntitlement?.access ?? false,
+        lastChangedAt: busEntitlement?.lastChangedAt,
+      };
+      const mergedWraps = bus.wraps
+        .filter((wrap) => wrap.key !== "wrap:ALL:No Wrap")
+        .map((wrap) => {
+        const wrapEntitlement = entitlementMap.get(wrap.key);
+        return {
+          ...wrap,
+          owned: wrapEntitlement?.owned ?? false,
+          access: wrapEntitlement?.access ?? false,
+          lastChangedAt: wrapEntitlement?.lastChangedAt,
+        };
+      });
+      return { bus: mergedBus, wraps: mergedWraps };
+    });
+  }, [catalogBuses, entitlementMap]);
+
+  const visibleEntitlementGroups = useMemo(() => {
+    if (showAllEntitlements) return mergedEntitlements;
+    return mergedEntitlements
+      .map((group) => ({
+        ...group,
+        wraps: group.wraps.filter((wrap) => wrap.owned || wrap.access),
+      }))
+      .filter((group) => group.bus.owned || group.bus.access || group.wraps.length > 0);
+  }, [mergedEntitlements, showAllEntitlements]);
+
+  const combinedStyles = `${globalStyles}\n${playerDetailStyles}`;
+
+  if (loading) {
+    return (
+      <div className="dashboard">
+        <style>{globalStyles}</style>
+        <p className="muted" style={{ textAlign: "center" }}>
+          Loading player...
+        </p>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="dashboard">
+        <style>{globalStyles}</style>
+        <p className="muted" style={{ textAlign: "center" }}>
+          {error || "Player not found."}
+        </p>
+        <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+          <button className="view-map" onClick={() => navigate("/players")}>
+            Back to players
+          </button>
+          <button className="view-map" style={{ marginLeft: 8 }} onClick={() => refetch()}>
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const color = nameColorForPlayer({
+    groupRank: data.groupRank,
+    role: data.currentStats?.role ?? null,
+    hasAccount: data.hasAccount,
+  });
+  const isOnline = data.isOnline && !!data.currentServer;
+  const onlineChip = isOnline
+    ? `Online - ${data.currentServer?.name || data.currentServer?.id || "-"}`
+    : `Offline - Last seen ${formatDate(data.lastSeenAt)}`;
+
+  return (
+    <AppShell
+      headerProps={{
+        activeTab: "players",
+        showLiveDot: true,
+        liveLabel: liveLoading ? "Syncing" : "Live",
+        title: "Player detail",
+      }}
+      styles={combinedStyles}
+    >
+      <div style={{ marginBottom: 12 }}>
+        <button className="view-map" onClick={() => navigate("/players")}>
+          Back to players
+        </button>
+      </div>
+
+      <section className="panel">
+        <div className="panel-header" style={{ alignItems: "center" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <Avatar
+              src={avatarUrl ?? ""}
+              alt={`${data.displayName} avatar`}
+              className="avatar"
+              style={{ width: 72, height: 72, borderRadius: 18 }}
+            />
+            <div>
+              <h2 style={{ margin: 0, color: color ?? "inherit" }}>{data.displayName}</h2>
+              <p className="muted small" style={{ marginTop: 4 }}>
+                <a
+                  href={`https://www.roblox.com/users/${data.robloxUserId}/profile`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="username-link"
+                >
+                  @{data.username}
+                </a>
+              </p>
+              <p className="muted small">{groupRankLabel(data.groupRank)}</p>
+              <p className="muted small">
+                Dashboard account: {data.hasAccount ? "Linked" : "Not linked"}
+              </p>
+              <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                <span className="pill">Rank {data.groupRank}</span>
+                <span
+                  className="pill"
+                  style={{
+                    background: isOnline ? "rgba(34,197,94,0.15)" : "rgba(148,163,184,0.2)",
+                    color: isOnline ? "#22c55e" : "inherit",
+                  }}
+                >
+                  {onlineChip}
+                </span>
+                {isOnline && data.currentServer?.id && (
+                  <button
+                    className="view-map"
+                    onClick={() => navigate(`/servers/${data.currentServer?.id}`)}
+                  >
+                    View server
+                  </button>
+                )}
+                {isOnline && data.currentServer?.placeId && data.currentServer?.jobId && (
+                  <button
+                    className="join-button"
+                    onClick={() => {
+                      const url = buildJoinUrl(data.currentServer?.placeId, data.currentServer?.jobId);
+                      if (url) window.location.href = url;
+                    }}
+                  >
+                    Join server
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="role-grid">
+        <div className="role-card">
+          <p className="muted small">Total play time</p>
+          <h3>{formatPlayTime(data.totalPlayTimeSeconds)}</h3>
+        </div>
+        <div className="role-card">
+          <p className="muted small">Last cash</p>
+          <h3>{formatNumber(data.lastCash)}</h3>
+        </div>
+        <div className="role-card">
+          <p className="muted small">Group rank</p>
+          <h3>{data.groupRank}</h3>
+        </div>
+        <div className="role-card">
+          <p className="muted small">Last seen</p>
+          <h3>{formatDate(data.lastSeenAt)}</h3>
+        </div>
+      </div>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <p className="muted small">Economy</p>
+            <h3 style={{ margin: 0 }}>Cash Log</h3>
+            <p className="muted">Recent cash snapshots and deltas.</p>
+          </div>
+        </div>
+        {cashLogQuery.isLoading && <p className="muted">Loading cash log...</p>}
+        {cashLogQuery.error && (
+          <p className="inline-error">Unable to load cash log: {cashLogQuery.error.message}</p>
+        )}
+        {!cashLogQuery.isLoading && !cashLogQuery.error && (
+          <>
+            <div className="cash-chart">
+              {cashChartData.length > 1 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={cashChartData}>
+                    <XAxis
+                      dataKey="t"
+                      tickFormatter={(value) => formatEpochShort(Number(value))}
+                      tick={{ fontSize: 11 }}
+                    />
+                    <YAxis tick={{ fontSize: 11 }} width={40} />
+                    <Tooltip
+                      labelFormatter={(value) => formatEpochSeconds(Number(value))}
+                      formatter={(value: number) => value.toLocaleString()}
+                    />
+                    <Line type="monotone" dataKey="cash" stroke="#60a5fa" dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="table-muted">Not enough cash history to chart.</p>
+              )}
+            </div>
+            <table className="detail-table">
+            <thead>
+              <tr>
+                <th>Cash</th>
+                <th>Delta</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedCashRows.map(({ row, delta }) => {
+                const sign = delta && delta > 0 ? "+" : "";
+                return (
+                  <tr key={`${row.ts}-${row.cash}`}>
+                    <td>
+                      <div className="cash-cell">
+                        <span className="cash-value">{formatNumber(row.cash)}</span>
+                        <span className="cash-time">{formatEpochSeconds(row.ts)}</span>
+                      </div>
+                    </td>
+                    <td>{delta === null ? "-" : `${sign}${formatNumber(delta)}`}</td>
+                    <td>
+                      <span className={`source-badge source-${row.source}`}>{row.source}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {cashRowsWithDelta.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="table-muted">
+                    No cash log entries found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            </table>
+            <div className="cash-pagination">
+              <div className="cash-page-controls">
+                <button
+                  className="cash-page-btn"
+                  type="button"
+                  onClick={() => setCashPage((page) => Math.max(1, page - 1))}
+                  disabled={cashPage <= 1}
+                >
+                  Prev
+                </button>
+                <span className="table-muted">
+                  Page {cashPage} of {totalCashPages}
+                </span>
+                <button
+                  className="cash-page-btn"
+                  type="button"
+                  onClick={() =>
+                    setCashPage((page) => Math.min(totalCashPages, page + 1))
+                  }
+                  disabled={cashPage >= totalCashPages}
+                >
+                  Next
+                </button>
+              </div>
+              <label className="cash-page-controls">
+                <span className="table-muted">Rows per page</span>
+                <select
+                  className="cash-page-select"
+                  value={cashPageSize}
+                  onChange={(event) => setCashPageSize(Number(event.target.value))}
+                >
+                  {[20, 50, 100, 200].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <p className="muted small">Ownership</p>
+            <h3 style={{ margin: 0 }}>Buses & Wraps</h3>
+            <p className="muted">Entitlements grouped by bus model.</p>
+          </div>
+        </div>
+        <div className="entitlement-toolbar">
+          <label className="entitlement-toggle">
+            <input
+              type="checkbox"
+              checked={showAllEntitlements}
+              onChange={(event) => setShowAllEntitlements(event.target.checked)}
+            />
+            Show all
+          </label>
+        </div>
+        {entitlementsQuery.isLoading && <p className="muted">Loading entitlements...</p>}
+        {entitlementsQuery.error && (
+          <p className="inline-error">
+            Unable to load entitlements: {entitlementsQuery.error.message}
+          </p>
+        )}
+        {!entitlementsQuery.isLoading && !entitlementsQuery.error && (
+          <div className="entitlement-stack">
+            {visibleEntitlementGroups.map((group) => {
+              const bus = group.bus;
+              const wraps = group.wraps;
+              const isBusUnowned = showAllEntitlements && !(bus.owned || bus.access);
+              const ownershipLabel = bus.owned ? "Owned" : bus.access ? "Access" : "No access";
+              const ownershipClass = bus.owned
+                ? "ownership-owned"
+                : bus.access
+                  ? "ownership-access"
+                  : "ownership-none";
+              return (
+                <div
+                  key={bus.key}
+                  className={`entitlement-group${isBusUnowned ? " entitlement-group-muted" : ""}`}
+                >
+                  <div className="entitlement-header">
+                    <div>
+                      <div className="entitlement-title">{bus.name}</div>
+                      <div className="entitlement-subtitle">{bus.key}</div>
+                    </div>
+                    <div className="entitlement-meta">
+                      <span className={`ownership-badge ${ownershipClass}`}>
+                        {ownershipLabel}
+                      </span>
+                      {bus.lastChangedAt ? (
+                        <span className="table-muted">
+                          Last changed {formatEpochSeconds(bus.lastChangedAt)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  {wraps.length > 0 ? (
+                    <div className="wrap-list">
+                      {wraps.map((wrap) => {
+                        const wrapOwnership = wrap.owned
+                          ? "Owned"
+                          : wrap.access
+                            ? "Access"
+                            : "No access";
+                        const wrapClass = wrap.owned
+                          ? "ownership-owned"
+                          : wrap.access
+                            ? "ownership-access"
+                            : "ownership-none";
+                        const wrapMuted =
+                          (showAllEntitlements && !(wrap.owned || wrap.access)) || isBusUnowned;
+                        return (
+                          <div
+                            key={wrap.key}
+                            className={`wrap-row${wrapMuted ? " wrap-row-muted" : ""}`}
+                          >
+                            <span
+                              className={`wrap-name ${
+                                wrap.owned || wrap.access ? "" : "ownership-muted"
+                              }`}
+                            >
+                              {wrap.name}
+                            </span>
+                            <div className="entitlement-meta">
+                              <span className={`ownership-badge ${wrapClass}`}>
+                                {wrapOwnership}
+                              </span>
+                              {wrap.lastChangedAt ? (
+                                <span className="table-muted">
+                                  Last changed {formatEpochSeconds(wrap.lastChangedAt)}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+            {visibleEntitlementGroups.length === 0 && (
+              <p className="table-muted">No entitlements found.</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {isOnline && data.currentStats && (
+        <section className="panel map-panel">
+          <div className="panel-header">
+            <div>
+              <p className="muted small">Current session</p>
+              <h3 style={{ margin: 0 }}>{data.currentServer?.name || data.currentServer?.id || "-"}</h3>
+            </div>
+          </div>
+          <div className="role-grid">
+            <div className="role-card">
+              <p className="muted small">Role</p>
+              <h3>{data.currentStats.role || "Unknown"}</h3>
+            </div>
+            <div className="role-card">
+              <p className="muted small">Cash</p>
+              <h3>{formatNumber(data.currentStats.cash)}</h3>
+            </div>
+            <div className="role-card">
+              <p className="muted small">Miles</p>
+              <h3>{formatNumber(data.currentStats.miles)}</h3>
+            </div>
+          </div>
+
+          {mapServers.length > 0 ? (
+            <LiveMap
+              servers={mapServers}
+              selectedServerId={selectedServerId}
+              highlightedPlayerId={playerId}
+              onSelect={(id) => setSelectedServerId(id)}
+              formatServerId={(id) => data.currentServer?.name || id}
+            />
+          ) : (
+            <p className="muted">No map data available for this player.</p>
+          )}
+        </section>
+      )}
+    </AppShell>
+  );
+};
+
+export default PlayerDetailPage;

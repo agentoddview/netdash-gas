@@ -1,0 +1,237 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Server } from "./dashboard";
+import LiveMapMaplibre, {
+  type DotSize,
+  type LiveMapPlayer,
+} from "./map/LiveMapMaplibre";
+import type { Map as MapLibreMap } from "maplibre-gl";
+
+export type LiveMapProps = {
+  servers: Server[];
+  selectedServerId: string | null;
+  highlightedPlayerId: number | null;
+  onSelect: (id: string) => void;
+  onSelectPlayer?: (value: number | null | ((prev: number | null) => number | null)) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+  onExitFullscreen?: () => void;
+  formatServerId?: (id: string) => string;
+  followSelected?: boolean;
+};
+
+const DOT_SIZE_KEY = "net-dashboard.dotSize";
+const ZOOM_TO_CURSOR_KEY = "net-dashboard.zoomToCursor";
+
+const DOT_SIZE_MAP: Record<DotSize, number> = {
+  small: 8,
+  medium: 11,
+  large: 14,
+};
+
+const defaultFormatServerId = (id: string) => {
+  if (!id) return "-";
+  const [, jobId] = id.split(":");
+  const value = jobId || id;
+  return value.length > 8 ? `${value.slice(0, 8)}...` : value;
+};
+
+const LiveMap: React.FC<LiveMapProps> = ({
+  servers,
+  selectedServerId,
+  onSelect,
+  highlightedPlayerId,
+  onSelectPlayer,
+  isFullscreen = false,
+  onToggleFullscreen,
+  onExitFullscreen,
+  formatServerId,
+  followSelected = false,
+}) => {
+  const [dotSize, setDotSize] = useState<DotSize>("medium");
+  const [showSettings, setShowSettings] = useState(false);
+  const [zoomToCursor, setZoomToCursor] = useState(true);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const defaultViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+
+  useEffect(() => {
+    if (!selectedServerId && servers[0]) {
+      onSelect(servers[0].serverId);
+    }
+  }, [servers, selectedServerId, onSelect]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(DOT_SIZE_KEY);
+      if (saved === "small" || saved === "medium" || saved === "large") {
+        setDotSize(saved);
+      }
+      const savedZoomToCursor = localStorage.getItem(ZOOM_TO_CURSOR_KEY);
+      if (savedZoomToCursor === "true") setZoomToCursor(true);
+      if (savedZoomToCursor === "false") setZoomToCursor(false);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DOT_SIZE_KEY, dotSize);
+      localStorage.setItem(ZOOM_TO_CURSOR_KEY, String(zoomToCursor));
+    } catch {
+      // ignore storage errors
+    }
+  }, [dotSize, zoomToCursor]);
+
+  const currentServer = servers.find((s) => s.serverId === selectedServerId) || servers[0];
+  const playersWithPos =
+    currentServer?.players?.filter(
+      (p) => p.position?.mapX !== null && p.position?.mapY !== null
+    ) || [];
+
+  const mapPlayers = useMemo<LiveMapPlayer[]>(() => {
+    if (!currentServer?.players) return [];
+    return currentServer.players.map((player) => {
+      const mapX = player.position?.mapX;
+      const mapY = player.position?.mapY;
+      const position =
+        typeof mapX === "number" && typeof mapY === "number"
+          ? {
+              mapX,
+              mapY,
+              x: typeof player.position?.worldX === "number" ? player.position.worldX : undefined,
+              y: typeof player.position?.worldZ === "number" ? player.position.worldZ : undefined,
+            }
+          : undefined;
+      return {
+        userId: player.userId,
+        name: player.username,
+        displayName: player.displayName,
+        role: player.role,
+        team: player.team,
+        teamColor: player.teamColor,
+        position,
+        rank: player.rank,
+        miles: player.miles ?? null,
+        speed: player.speed ?? null,
+        speedMph: player.speedMph ?? null,
+        vehicle: player.vehicle ?? null,
+        cash: player.cash ?? null,
+        routeCode: player.routeCode ?? null,
+        freedriveEnabled: player.freedriveEnabled ?? null,
+      };
+    });
+  }, [currentServer]);
+
+  const dotRadius = DOT_SIZE_MAP[dotSize] / 2;
+  const formatId = formatServerId ?? defaultFormatServerId;
+  const hasServers = servers.length > 0;
+
+  const handleSelectUserId = useCallback(
+    (userId: number | null) => {
+      if (!onSelectPlayer) return;
+      onSelectPlayer(userId);
+    },
+    [onSelectPlayer]
+  );
+
+  const handleResetView = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const fallback = { center: [0.5, 0.5] as [number, number], zoom: 0 };
+    const view = defaultViewRef.current ?? fallback;
+    map.easeTo({ center: view.center, zoom: view.zoom, duration: 450 });
+  }, []);
+
+  const mapContent = (
+    <div className="map-wrapper">
+      <div className="map-toolbar">
+        <label className="muted small" htmlFor="server-select">
+          Server
+        </label>
+        <select
+          id="server-select"
+          value={currentServer?.serverId || ""}
+          onChange={(e) => onSelect(e.target.value)}
+          className="map-select"
+        >
+          {servers.map((s) => (
+            <option key={s.serverId} value={s.serverId}>
+              {formatId(s.serverId)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="map-container">
+        <LiveMapMaplibre
+          className="map-viewport"
+          players={mapPlayers}
+          selectedUserId={highlightedPlayerId}
+          onSelectUserId={handleSelectUserId}
+          followSelected={followSelected}
+          dotRadius={dotRadius}
+          zoomToCursor={zoomToCursor}
+          mapRef={mapRef}
+          defaultViewRef={defaultViewRef}
+        />
+        <div className="map-overlay">
+          {!hasServers && <div className="muted small map-empty">No servers available.</div>}
+          {playersWithPos.length === 0 && hasServers && (
+            <div className="muted small map-empty">No player coordinates for this server.</div>
+          )}
+        </div>
+        <div className="map-controls">
+          <button onClick={() => mapRef.current?.zoomIn()}>+</button>
+          <button onClick={() => mapRef.current?.zoomOut()}>âˆ’</button>
+          <button onClick={handleResetView} title="Reset view">
+            âŸ³
+          </button>
+          <button
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? "Exit full screen" : "Full screen"}
+          >
+            â›¶
+          </button>
+          <button onClick={() => setShowSettings((v) => !v)} title="Map settings">
+            âš™
+          </button>
+        </div>
+        {showSettings && (
+          <div className="map-settings">
+            <div className="map-settings-row">
+              <span>Zoom to cursor</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={zoomToCursor}
+                  onChange={(e) => setZoomToCursor(e.target.checked)}
+                />
+              </label>
+            </div>
+            <div className="map-settings-row">
+              <span>Dot size</span>
+              <select value={dotSize} onChange={(e) => setDotSize(e.target.value as DotSize)}>
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  if (isFullscreen) {
+    return (
+      <div className="map-fullscreen-overlay" onClick={onExitFullscreen}>
+        <div className="map-fullscreen-inner" onClick={(e) => e.stopPropagation()}>
+          {mapContent}
+        </div>
+      </div>
+    );
+  }
+
+  return mapContent;
+};
+
+export default LiveMap;
