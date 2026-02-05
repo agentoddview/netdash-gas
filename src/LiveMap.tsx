@@ -6,7 +6,7 @@ import LiveMapMaplibre, {
   type LiveMapPlayer,
 } from "./map/LiveMapMaplibre";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { Maximize2, Minus, Plus, RotateCcw, Settings } from "lucide-react";
+import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, Settings } from "lucide-react";
 
 export type LiveMapProps = {
   servers: Server[];
@@ -148,6 +148,16 @@ const LiveMap: React.FC<LiveMapProps> = ({
     }
   }, []);
 
+  const handleOpenMap = useCallback(() => {
+    const targetServerId = currentServer?.serverId ?? selectedServerId ?? servers[0]?.serverId;
+    const base = import.meta.env.BASE_URL ?? "/";
+    const path = targetServerId
+      ? `map?server=${encodeURIComponent(targetServerId)}`
+      : "map";
+    const url = `${base.replace(/\/?$/, "/")}${path}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }, [currentServer, selectedServerId, servers]);
+
   useEffect(() => {
     if (resizeKey === undefined) return;
     const map = mapRef.current;
@@ -217,6 +227,9 @@ const LiveMap: React.FC<LiveMapProps> = ({
             </button>
             <button onClick={handleResetView} title="Reset view">
               <RotateCcw size={16} />
+            </button>
+            <button onClick={handleOpenMap} title="Open Map">
+              <ExternalLink size={16} />
             </button>
             <button
               onClick={onToggleFullscreen}

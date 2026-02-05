@@ -10,6 +10,7 @@ import AdminUsersPage from "./AdminUsersPage";
 import PlayersPage from "./PlayersPage";
 import PlayerDetailPage from "./PlayerDetailPage";
 import StatisticsPage from "./StatisticsPage";
+import MapOnlyPage from "./MapOnlyPage";
 
 const queryClient = new QueryClient();
 
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/statistics" element={<StatisticsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/admin/users" element={<AdminUsersPage />} />
+            <Route path="/map" element={<MapOnlyPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AuthGate>
