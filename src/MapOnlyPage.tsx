@@ -28,6 +28,7 @@ const MapOnlyPage: React.FC = () => {
   }, [data, selectedServerId]);
 
   useEffect(() => {
+    document.body.classList.add("map-only-page");
     const handleResize = () => {
       setResizeTick((tick) => tick + 1);
     };
@@ -35,6 +36,7 @@ const MapOnlyPage: React.FC = () => {
     requestAnimationFrame(handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
+      document.body.classList.remove("map-only-page");
     };
   }, []);
 
@@ -53,23 +55,26 @@ const MapOnlyPage: React.FC = () => {
             followSelected={false}
             resizeKey={resizeTick}
             formatServerId={shortenServerId}
+            hideToolbar
           />
           <div className="map-only-overlay">
-            <label htmlFor="map-only-server" className="map-only-label">
-              Server
-            </label>
-            <select
-              id="map-only-server"
-              className="map-only-select"
-              value={selectedServerId ?? ""}
-              onChange={(e) => setSelectedServerId(e.target.value)}
-            >
-              {servers.map((server) => (
-                <option key={server.serverId} value={server.serverId}>
-                  {shortenServerId(server.serverId)}
-                </option>
-              ))}
-            </select>
+            <div className="map-only-pill">
+              <label htmlFor="map-only-server" className="map-only-label">
+                Server
+              </label>
+              <select
+                id="map-only-server"
+                className="map-only-select"
+                value={selectedServerId ?? ""}
+                onChange={(e) => setSelectedServerId(e.target.value)}
+              >
+                {servers.map((server) => (
+                  <option key={server.serverId} value={server.serverId}>
+                    {shortenServerId(server.serverId)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           {loading && servers.length === 0 && (
             <div className="map-only-loading">Loading servers...</div>

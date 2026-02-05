@@ -20,6 +20,7 @@ export type LiveMapProps = {
   formatServerId?: (id: string) => string;
   followSelected?: boolean;
   resizeKey?: number;
+  hideToolbar?: boolean;
 };
 
 const DOT_SIZE_KEY = "net-dashboard.dotSize";
@@ -50,6 +51,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   formatServerId,
   followSelected = false,
   resizeKey,
+  hideToolbar = false,
 }) => {
   const [dotSize, setDotSize] = useState<DotSize>("medium");
   const [showSettings, setShowSettings] = useState(false);
@@ -180,24 +182,26 @@ const LiveMap: React.FC<LiveMapProps> = ({
   }, []);
 
   const mapContent = (
-    <div className="map-wrapper">
-      <div className="map-toolbar">
-        <label className="muted small" htmlFor="server-select">
-          Server
-        </label>
-        <select
-          id="server-select"
-          value={currentServer?.serverId || ""}
-          onChange={(e) => onSelect(e.target.value)}
-          className="map-select"
-        >
-          {servers.map((s) => (
-            <option key={s.serverId} value={s.serverId}>
-              {formatId(s.serverId)}
-            </option>
-          ))}
-        </select>
-      </div>
+    <div className={`map-wrapper ${hideToolbar ? "map-wrapper--bare" : ""}`}>
+      {!hideToolbar && (
+        <div className="map-toolbar">
+          <label className="muted small" htmlFor="server-select">
+            Server
+          </label>
+          <select
+            id="server-select"
+            value={currentServer?.serverId || ""}
+            onChange={(e) => onSelect(e.target.value)}
+            className="map-select"
+          >
+            {servers.map((s) => (
+              <option key={s.serverId} value={s.serverId}>
+                {formatId(s.serverId)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="map-container">
         <LiveMapMaplibre
           className="map-viewport"
