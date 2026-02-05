@@ -134,6 +134,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const containerSizeRef = useRef({ w: 0, h: 0 });
   const didInitialFitRef = useRef(false);
   const initialFitRafRef = useRef<number | null>(null);
+  const autoFitTimerRef = useRef<number | null>(null);
+  const lastAutoFitSizeRef = useRef<{ w: number; h: number } | null>(null);
+  const hasUserInteractedRef = useRef(false);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
   const hoverRef = useRef<HoverState | null>(null);
@@ -158,15 +161,32 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     map.setMaxZoom(Math.min(MAX_ZOOM, fitZoom + 10));
   }, []);
 
-  const scheduleInitialFit = useCallback(
-    (map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike) => {
-      if (didInitialFitRef.current || initialFitRafRef.current !== null) return;
-      initialFitRafRef.current = requestAnimationFrame(() => {
-        initialFitRafRef.current = null;
-        if (didInitialFitRef.current) return;
+  const scheduleAutoFit = useCallback(
+    (map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike, reason: "load" | "resize") => {
+      if (hasUserInteractedRef.current) return;
+      const { w, h } = containerSizeRef.current;
+      if (w < 200 || h < 200) return;
+
+      if (autoFitTimerRef.current !== null) {
+        window.clearTimeout(autoFitTimerRef.current);
+      }
+      autoFitTimerRef.current = window.setTimeout(() => {
+        autoFitTimerRef.current = null;
+        if (hasUserInteractedRef.current) return;
+        const size = containerSizeRef.current;
+        if (size.w < 200 || size.h < 200) return;
+        const lastSize = lastAutoFitSizeRef.current;
+        const dw = lastSize ? Math.abs(size.w - lastSize.w) : Infinity;
+        const dh = lastSize ? Math.abs(size.h - lastSize.h) : Infinity;
+        const widthDeltaRatio = lastSize ? dw / Math.max(1, lastSize.w) : 1;
+        const heightDeltaRatio = lastSize ? dh / Math.max(1, lastSize.h) : 1;
+        const significantChange =
+          !lastSize || dw > 40 || dh > 40 || widthDeltaRatio > 0.05 || heightDeltaRatio > 0.05;
+        if (!significantChange && reason !== "load") return;
         doInitialFit(map, bounds);
+        lastAutoFitSizeRef.current = { w: size.w, h: size.h };
         didInitialFitRef.current = true;
-      });
+      }, 200);
     },
     [doInitialFit]
   );
@@ -377,6 +397,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (!hasUserInteractedRef.current) {
+        hasUserInteractedRef.current = true;
+      }
       const activeMap = mapRef.current;
       if (!activeMap) return;
       const rect = container.getBoundingClientRect();
@@ -434,8 +457,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       activeMap.resize();
       const w = resizeTarget.clientWidth;
       const h = resizeTarget.clientHeight;
+      containerSizeRef.current = { w, h };
       if (w > 50 && h > 50 && boundsRef?.current) {
-        scheduleInitialFit(activeMap, boundsRef.current);
+        // Fullscreen looked correct because it triggered a resize after layout settled.
+        // We only auto-fit once the container has a real, stable size.
+        scheduleAutoFit(activeMap, boundsRef.current, "resize");
       }
     });
     if (resizeTarget) {
@@ -484,6 +510,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
     let clampToBounds: (() => void) | null = null;
     const isClampingRef = { current: false };
+    const registerInteraction = () => {
+      if (hasUserInteractedRef.current) return;
+      hasUserInteractedRef.current = true;
+      if (autoFitTimerRef.current !== null) {
+        window.clearTimeout(autoFitTimerRef.current);
+        autoFitTimerRef.current = null;
+      }
+    };
+    const handleTouchStart = () => registerInteraction();
     map.on("load", () => {
       const bounds: maplibregl.LngLatBoundsLike = [
         [extent.minLng, extent.minLat],
@@ -581,8 +616,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (resizeTargetEl) {
         const w = resizeTargetEl.clientWidth;
         const h = resizeTargetEl.clientHeight;
+        containerSizeRef.current = { w, h };
         if (w > 50 && h > 50) {
-          scheduleInitialFit(map, bounds);
+          scheduleAutoFit(map, bounds, "load");
         }
       }
       map.scrollZoom.enable();
@@ -621,6 +657,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         defaultViewRef.current = { center: [center.lng, center.lat], zoom: map.getZoom() };
       }
 
+      map.on("dragstart", registerInteraction);
+      map.on("zoomstart", registerInteraction);
+      map.on("rotatestart", registerInteraction);
+      map.on("pitchstart", registerInteraction);
+      map.getCanvas().addEventListener("touchstart", handleTouchStart, { passive: true });
+
       map.on("mousemove", "players-dots", handleMove);
       map.on("mouseleave", "players-dots", handleLeave);
       map.on("click", "players-dots", handleDotClick);
@@ -636,9 +678,18 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         cancelAnimationFrame(initialFitRafRef.current);
         initialFitRafRef.current = null;
       }
+      if (autoFitTimerRef.current !== null) {
+        window.clearTimeout(autoFitTimerRef.current);
+        autoFitTimerRef.current = null;
+      }
+      map.getCanvas().removeEventListener("touchstart", handleTouchStart);
       if (clampToBounds) {
         map.off("moveend", clampToBounds);
       }
+      map.off("dragstart", registerInteraction);
+      map.off("zoomstart", registerInteraction);
+      map.off("rotatestart", registerInteraction);
+      map.off("pitchstart", registerInteraction);
       map.remove();
       mapRef.current = null;
       setMapReady(false);
@@ -652,7 +703,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     defaultViewRef,
     boundsRef,
     extent,
-    scheduleInitialFit,
+    scheduleAutoFit,
     containerReady,
   ]);
 
