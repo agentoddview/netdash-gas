@@ -64,6 +64,11 @@ type Extent = {
   maxLat: number;
 };
 
+type ExtentInfo = {
+  extent: Extent;
+  aspect: number;
+};
+
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
 const clamp01 = (value: number) => {
@@ -113,7 +118,7 @@ function computeAspectCorrectImageCoords(opts: {
   };
 }
 
-const loadMapExtent = async (): Promise<Extent> => {
+const loadMapExtent = async (): Promise<ExtentInfo> => {
   const img = new Image();
   img.src = MAP_IMAGE_URL;
   await img.decode();
@@ -159,10 +164,13 @@ const loadMapExtent = async (): Promise<Extent> => {
       });
   }
   return {
-    minLng: bounds.lngL,
-    maxLng: bounds.lngR,
-    minLat: bounds.latBot,
-    maxLat: bounds.latTop,
+    extent: {
+      minLng: bounds.lngL,
+      maxLng: bounds.lngR,
+      minLat: bounds.latBot,
+      maxLat: bounds.latTop,
+    },
+    aspect,
   };
 };
 
@@ -233,21 +241,58 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   } as GeoJSON.FeatureCollection<GeoJSON.Point, PlayerFeatureProperties>);
+  const extentAspectRef = useRef(1);
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
 
-  const doInitialFit = useCallback((map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike) => {
-    map.resize();
-    map.fitBounds(bounds, { padding: 40, duration: 0 });
-    const fitZoom = map.getZoom();
-    map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
-    map.setMaxZoom(Math.min(MAX_ZOOM, fitZoom + 10));
-  }, []);
+  const doInitialFit = useCallback(
+    (
+      map: maplibregl.Map,
+      bounds: maplibregl.LngLatBoundsLike,
+      imageAspect: number
+    ) => {
+      map.resize();
+      map.fitBounds(bounds, { padding: 40, duration: 0 });
+
+      const canvas = map.getCanvas();
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      const containerAspect = w > 0 && h > 0 ? w / h : null;
+
+      // If the container is wider than the image aspect, bump zoom so the map
+      // fills width (cover) instead of showing huge side gutters (contain).
+      if (containerAspect && containerAspect > imageAspect) {
+        const extraZoom = Math.log2(containerAspect / imageAspect);
+        const z0 = map.getZoom();
+        const z1 = z0 + extraZoom;
+        if (import.meta.env.DEV) {
+          console.debug(
+            "[map] cover-fit",
+            { containerAspect, imageAspect, extraZoom, z0, z1 }
+          );
+        }
+        const minZoom = map.getMinZoom();
+        const maxZoom = map.getMaxZoom();
+        const clamped = Math.min(maxZoom, Math.max(minZoom, z1));
+        map.jumpTo({ center: map.getCenter(), zoom: clamped });
+      }
+
+      const fitZoom = map.getZoom();
+      map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
+      map.setMaxZoom(Math.max(Math.min(MAX_ZOOM, fitZoom + 12), 22));
+    },
+    []
+  );
 
   const scheduleAutoFit = useCallback(
-    (map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike, reason: "load" | "resize") => {
+    (
+      map: maplibregl.Map,
+      bounds: maplibregl.LngLatBoundsLike,
+      reason: "load" | "resize",
+      imageAspect: number
+    ) => {
       if (hasUserInteractedRef.current) return;
       const { w, h } = containerSizeRef.current;
       if (w < 200 || h < 200) return;
@@ -268,7 +313,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         const significantChange =
           !lastSize || dw > 40 || dh > 40 || widthDeltaRatio > 0.05 || heightDeltaRatio > 0.05;
         if (!significantChange && reason !== "load") return;
-        doInitialFit(map, bounds);
+        doInitialFit(map, bounds, imageAspect);
         lastAutoFitSizeRef.current = { w: size.w, h: size.h };
         didInitialFitRef.current = true;
       }, 200);
@@ -300,7 +345,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     let cancelled = false;
     loadMapExtent()
       .then((next) => {
-        if (!cancelled) setExtent(next);
+        if (cancelled) return;
+        setExtent(next.extent);
+        extentAspectRef.current = next.aspect;
       })
       .catch(() => {
         if (!cancelled) {
@@ -317,6 +364,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             minLat: fallback.bounds.latBot,
             maxLat: fallback.bounds.latTop,
           });
+          extentAspectRef.current = fallback.aspect;
         }
       });
     return () => {
@@ -553,7 +601,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (w > 50 && h > 50 && boundsRef?.current) {
         // Fullscreen looked correct because it triggered a resize after layout settled.
         // We only auto-fit once the container has a real, stable size.
-        scheduleAutoFit(activeMap, boundsRef.current, "resize");
+        scheduleAutoFit(activeMap, boundsRef.current, "resize", extentAspectRef.current);
       }
     });
     if (resizeTarget) {
@@ -737,7 +785,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         const h = resizeTargetEl.clientHeight;
         containerSizeRef.current = { w, h };
         if (w > 50 && h > 50) {
-          scheduleAutoFit(map, bounds, "load");
+          scheduleAutoFit(map, bounds, "load", extentAspectRef.current);
         }
       }
       map.scrollZoom.enable();
