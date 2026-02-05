@@ -133,6 +133,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const containerReadyRef = useRef(false);
   const containerSizeRef = useRef({ w: 0, h: 0 });
   const didInitialFitRef = useRef(false);
+  const initialFitRafRef = useRef<number | null>(null);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
   const hoverRef = useRef<HoverState | null>(null);
@@ -149,13 +150,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
 
-  const doInitialFit = (map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike) => {
+  const doInitialFit = useCallback((map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike) => {
     map.resize();
     map.fitBounds(bounds, { padding: 40, duration: 0 });
     const fitZoom = map.getZoom();
     map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
     map.setMaxZoom(Math.min(MAX_ZOOM, fitZoom + 10));
-  };
+  }, []);
+
+  const scheduleInitialFit = useCallback(
+    (map: maplibregl.Map, bounds: maplibregl.LngLatBoundsLike) => {
+      if (didInitialFitRef.current || initialFitRafRef.current !== null) return;
+      initialFitRafRef.current = requestAnimationFrame(() => {
+        initialFitRafRef.current = null;
+        if (didInitialFitRef.current) return;
+        doInitialFit(map, bounds);
+        didInitialFitRef.current = true;
+      });
+    },
+    [doInitialFit]
+  );
 
   useEffect(() => {
     const container = mapContainerRef.current?.parentElement ?? mapContainerRef.current;
@@ -420,9 +434,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       activeMap.resize();
       const w = resizeTarget.clientWidth;
       const h = resizeTarget.clientHeight;
-      if (!didInitialFitRef.current && w > 50 && h > 50 && boundsRef?.current) {
-        didInitialFitRef.current = true;
-        doInitialFit(activeMap, boundsRef.current);
+      if (w > 50 && h > 50 && boundsRef?.current) {
+        scheduleInitialFit(activeMap, boundsRef.current);
       }
     });
     if (resizeTarget) {
@@ -568,9 +581,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (resizeTargetEl) {
         const w = resizeTargetEl.clientWidth;
         const h = resizeTargetEl.clientHeight;
-        if (!didInitialFitRef.current && w > 50 && h > 50) {
-          didInitialFitRef.current = true;
-          doInitialFit(map, bounds);
+        if (w > 50 && h > 50) {
+          scheduleInitialFit(map, bounds);
         }
       }
       map.scrollZoom.enable();
@@ -620,6 +632,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     return () => {
       resizeObserver.disconnect();
       document.removeEventListener("fullscreenchange", handleFullscreen);
+      if (initialFitRafRef.current !== null) {
+        cancelAnimationFrame(initialFitRafRef.current);
+        initialFitRafRef.current = null;
+      }
       if (clampToBounds) {
         map.off("moveend", clampToBounds);
       }
@@ -636,6 +652,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     defaultViewRef,
     boundsRef,
     extent,
+    scheduleInitialFit,
     containerReady,
   ]);
 

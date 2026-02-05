@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "./dashboardLayout.css";
 import { useNavigate, useParams } from "react-router-dom";
 import { globalStyles, shortenServerId, getJoinUrl, type GameState, type Server, type Player } from "./dashboard";
 import { useAuth } from "./AuthGate";

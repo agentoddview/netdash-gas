@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import "./dashboardLayout.css";
 import { Link } from "react-router-dom";
 import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap from "./LiveMap";
@@ -856,13 +857,6 @@ export const globalStyles = `
     margin-bottom: 24px;
   }
 
-  .content-grid {
-    display: grid;
-    grid-template-columns: minmax(240px, 0.35fr) 12px minmax(0, 0.65fr);
-    gap: 12px;
-    align-items: stretch;
-    position: relative;
-  }
 
   .stat-card {
     display: grid;
@@ -897,17 +891,9 @@ export const globalStyles = `
     box-shadow: var(--shadow);
   }
 
-  .content-grid .panel {
-    margin-bottom: 0;
-    height: auto;
-    align-self: start;
-    min-height: 0;
-  }
-
   .panel-servers {
     display: flex;
     flex-direction: column;
-    height: calc(100vh - 240px);
     overflow: hidden;
   }
 
@@ -974,87 +960,11 @@ export const globalStyles = `
     box-shadow: 0 0 0 1px rgba(76, 169, 255, 0.3), var(--shadow);
   }
 
-  .map-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    align-self: stretch;
-    min-height: 520px;
-    height: 100%;
-    min-width: 0;
-  }
-
-  .map-wrapper {
-    width: 100%;
-    max-width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    justify-content: flex-start;
-    align-items: stretch;
-    min-height: 0;
-  }
-
-  .map-container {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    position: relative;
-    background: #000;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    box-shadow: var(--shadow);
-  }
-
-  .map-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 0 0 auto;
-  }
-
-  .map-select {
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 10px;
-  }
-
-  .map-viewport {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    min-height: 420px;
-    min-width: 0;
-    border-radius: 16px;
-    display: block;
-    overflow: hidden;
-    background: #050814;
-    overscroll-behavior: contain;
-  }
-
   .live-map-root {
     position: relative;
     width: 100%;
     height: 100%;
     overflow: hidden;
-  }
-
-  .maplibre-container {
-    position: absolute;
-    inset: 0;
-    touch-action: none;
-  }
-
-  .maplibre-container canvas {
-    width: 100%;
-    height: 100%;
-    display: block;
   }
 
   .map-tooltip-layer {
@@ -1553,57 +1463,6 @@ export const globalStyles = `
     border: 1px solid #ff6b6b33;
     background: #31101a;
     color: #ffb5b5;
-  }
-
-  .resize-handle {
-    position: relative;
-    width: 14px;
-    height: 100%;
-    align-self: stretch;
-    justify-self: stretch;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--border);
-    cursor: col-resize;
-    touch-action: none;
-    user-select: none;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-
-  .resize-handle::before {
-    content: "";
-    position: absolute;
-    top: 16px;
-    bottom: 16px;
-    left: 50%;
-    width: 1px;
-    transform: translateX(-0.5px);
-    background: rgba(255, 255, 255, 0.12);
-    border-radius: 999px;
-  }
-
-  .resize-handle::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 6px;
-    height: 40px;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 2px, transparent 3px);
-    background-size: 6px 10px;
-    background-repeat: repeat-y;
-    opacity: 0.8;
-  }
-
-  .resize-handle:hover,
-  .resize-handle.dragging {
-    background: rgba(96, 165, 250, 0.08);
-    border-color: rgba(96, 165, 250, 0.5);
-  }
-
-  .resize-handle:active {
-    background: rgba(96, 165, 250, 0.12);
   }
 
   @media (max-width: 720px) {

@@ -1,0 +1,158 @@
+.content-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.35fr) 14px minmax(0, 0.65fr);
+  gap: 12px;
+  align-items: stretch;
+  position: relative;
+}
+
+.content-grid .panel {
+  margin-bottom: 0;
+  height: auto;
+  align-self: stretch;
+  min-height: 0;
+}
+
+.panel-servers,
+.map-panel {
+  height: calc(100vh - 240px);
+  min-height: 0;
+}
+
+.panel-servers {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (max-width: 980px) {
+  .panel-servers,
+  .map-panel {
+    height: auto;
+  }
+}
+
+.map-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.map-wrapper {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: flex-start;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.map-container {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  position: relative;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.map-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.map-select {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.map-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 16px;
+  display: flex;
+  flex: 1 1 auto;
+  overflow: hidden;
+  background: #050814;
+  overscroll-behavior: contain;
+}
+
+.maplibre-container {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.maplibre-container canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.resize-handle {
+  position: relative;
+  width: 14px;
+  height: 100%;
+  align-self: stretch;
+  justify-self: stretch;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.resize-handle::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-0.5px);
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 2px, transparent 3px);
+  background-size: 6px 10px;
+  background-repeat: repeat-y;
+  opacity: 0.8;
+}
+
+.resize-handle:hover,
+.resize-handle.dragging {
+  background: rgba(96, 165, 250, 0.08);
+  border-color: rgba(96, 165, 250, 0.5);
+}
+
+.resize-handle:active {
+  background: rgba(96, 165, 250, 0.12);
+}
