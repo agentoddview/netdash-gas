@@ -54,7 +54,9 @@ type PlayerFeatureProperties = {
 };
 
 const MAP_IMAGE_URL = "/map/base.png";
-const LAT_SPAN = 1;
+const HALF_WIDTH_LNG = 0.5;
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
 
 type Extent = {
   minLng: number;
@@ -70,18 +72,42 @@ const clamp01 = (value: number) => {
   return Math.min(1, Math.max(0, value));
 };
 
+const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
+
+const mercatorYFromLat = (latDeg: number) => {
+  const lat = clampLat(latDeg);
+  const rad = lat * DEG2RAD;
+  return Math.log(Math.tan(Math.PI / 4 + rad / 2));
+};
+
+const latFromMercatorY = (y: number) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * RAD2DEG;
+
+// WebMercator y is non-linear in latitude. We compute lat bounds from Mercator y
+// so the projected width/height matches the image aspect (avoids vertical warp).
+const computeExtentForAspect = (aspect: number): Extent => {
+  const halfWidthLng = HALF_WIDTH_LNG;
+  const xSpan = 2 * halfWidthLng * DEG2RAD;
+  const ySpan = xSpan / aspect;
+  const halfY = ySpan / 2;
+  return {
+    minLng: -halfWidthLng,
+    maxLng: halfWidthLng,
+    minLat: latFromMercatorY(-halfY),
+    maxLat: latFromMercatorY(halfY),
+  };
+};
+
 const loadMapExtent = async (): Promise<Extent> => {
   const img = new Image();
   img.src = MAP_IMAGE_URL;
   await img.decode();
   const aspect = img.naturalWidth / img.naturalHeight;
-  const lngSpan = LAT_SPAN * aspect;
-  return {
-    minLng: -lngSpan / 2,
-    maxLng: lngSpan / 2,
-    minLat: -LAT_SPAN / 2,
-    maxLat: LAT_SPAN / 2,
-  };
+  if (import.meta.env.DEV) {
+    console.debug(
+      `[LiveMap] base.png size: ${img.naturalWidth}x${img.naturalHeight} (aspect ${aspect.toFixed(4)})`
+    );
+  }
+  return computeExtentForAspect(aspect);
 };
 
 const getImageCoords = (extent: Extent): [[number, number], [number, number], [number, number], [number, number]] => [
@@ -95,7 +121,10 @@ const toWorldCoords = (mapX: number, mapY: number, extent: Extent) => {
   const mx = clamp01(mapX);
   const my = clamp01(mapY);
   const lng = extent.minLng + mx * (extent.maxLng - extent.minLng);
-  const lat = extent.minLat + (1 - my) * (extent.maxLat - extent.minLat);
+  const yMin = mercatorYFromLat(extent.minLat);
+  const yMax = mercatorYFromLat(extent.maxLat);
+  const y = yMax - my * (yMax - yMin);
+  const lat = latFromMercatorY(y);
   return [lng, lat] as [number, number];
 };
 
@@ -219,12 +248,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setExtent({
-            minLng: -LAT_SPAN / 2,
-            maxLng: LAT_SPAN / 2,
-            minLat: -LAT_SPAN / 2,
-            maxLat: LAT_SPAN / 2,
-          });
+          setExtent(computeExtentForAspect(1));
         }
       });
     return () => {
@@ -525,7 +549,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         [extent.maxLng, extent.maxLat],
       ];
       const midLng = (extent.minLng + extent.maxLng) / 2;
-      const midLat = (extent.minLat + extent.maxLat) / 2;
+      const yMin = mercatorYFromLat(extent.minLat);
+      const yMax = mercatorYFromLat(extent.maxLat);
+      const midLat = latFromMercatorY((yMin + yMax) / 2);
       const q0: Extent = { minLng: extent.minLng, maxLng: midLng, minLat: midLat, maxLat: extent.maxLat };
       const q1: Extent = { minLng: midLng, maxLng: extent.maxLng, minLat: midLat, maxLat: extent.maxLat };
       const q2: Extent = { minLng: extent.minLng, maxLng: midLng, minLat: extent.minLat, maxLat: midLat };
@@ -576,6 +602,31 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
         });
       });
+      if (import.meta.env.DEV) {
+        map.addSource("map-bounds", {
+          type: "geojson",
+          data: {
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [extent.minLng, extent.minLat],
+                [extent.maxLng, extent.minLat],
+                [extent.maxLng, extent.maxLat],
+                [extent.minLng, extent.maxLat],
+                [extent.minLng, extent.minLat],
+              ],
+            },
+            properties: {},
+          },
+        });
+        map.addLayer({
+          id: "map-bounds-line",
+          type: "line",
+          source: "map-bounds",
+          paint: { "line-color": "#f97316", "line-width": 2, "line-opacity": 0.6 },
+        });
+      }
       map.addSource("players", {
         type: "geojson",
         data: featureCollectionRef.current,
