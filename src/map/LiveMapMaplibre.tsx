@@ -53,7 +53,12 @@ type PlayerFeatureProperties = {
   color: string;
 };
 
-const MAP_IMAGE_URL = "/map/base.png";
+const BASE_URL = import.meta.env.BASE_URL ?? "/";
+const withBase = (path: string) => `${BASE_URL.replace(/\/?$/, "/")}${path.replace(/^\//, "")}`;
+const MAP_IMAGE_URL = withBase("map/generated/base_low.png");
+const MAP_IMAGE_MID_URL = withBase("map/generated/base_mid.png");
+const MAP_IMAGE_HI_URL = (id: string) => withBase(`map/generated/base_hi_${id}.png`);
+const FALLBACK_IMAGE_SIZE = { w: 15469, h: 9504 };
 const HALF_WIDTH_LNG = 0.05;
 const DEG2RAD = Math.PI / 180;
 const MIN_READY_SIZE = 300;
@@ -138,7 +143,7 @@ const loadMapExtent = async (): Promise<ExtentInfo> => {
       "aspect",
       aspect
     );
-    const quadUrls = ["q0", "q1", "q2", "q3"].map((id) => `/map/generated/base_hi_${id}.png`);
+    const quadUrls = ["q0", "q1", "q2", "q3"].map((id) => MAP_IMAGE_HI_URL(id));
     Promise.all(
       quadUrls.map(
         (url) =>
@@ -164,6 +169,25 @@ const loadMapExtent = async (): Promise<ExtentInfo> => {
         // ignore quadrant logging errors
       });
   }
+  return {
+    extent: {
+      minLng: bounds.lngL,
+      maxLng: bounds.lngR,
+      minLat: bounds.latBot,
+      maxLat: bounds.latTop,
+    },
+    aspect,
+  };
+};
+
+const getFallbackExtent = (): ExtentInfo => {
+  const { bounds, aspect } = computeAspectCorrectImageCoords({
+    centerLng: 0,
+    centerLat: 0,
+    halfWidthLng: HALF_WIDTH_LNG,
+    imageWidth: FALLBACK_IMAGE_SIZE.w,
+    imageHeight: FALLBACK_IMAGE_SIZE.h,
+  });
   return {
     extent: {
       minLng: bounds.lngL,
@@ -223,6 +247,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const mapRef = externalMapRef ?? internalMapRef;
   const [mapReady, setMapReady] = useState(false);
   const [extent, setExtent] = useState<Extent | null>(null);
+  const [extentError, setExtentError] = useState<string | null>(null);
   const [containerReady, setContainerReady] = useState(false);
   const containerReadyRef = useRef(false);
   const containerSizeRef = useRef({ w: 0, h: 0 });
@@ -369,29 +394,37 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const urls = [MAP_IMAGE_URL, MAP_IMAGE_MID_URL];
+    urls.forEach(async (url) => {
+      try {
+        const res = await fetch(url, { method: "HEAD" });
+        if (!res.ok) {
+          console.warn("[map] raster missing", url, res.status);
+        }
+      } catch (err) {
+        console.warn("[map] raster HEAD failed", url, err);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     loadMapExtent()
       .then((next) => {
         if (cancelled) return;
         setExtent(next.extent);
         extentAspectRef.current = next.aspect;
+        setExtentError(null);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
-          const fallback = computeAspectCorrectImageCoords({
-            centerLng: 0,
-            centerLat: 0,
-            halfWidthLng: HALF_WIDTH_LNG,
-            imageWidth: 1,
-            imageHeight: 1,
-          });
-          setExtent({
-            minLng: fallback.bounds.lngL,
-            maxLng: fallback.bounds.lngR,
-            minLat: fallback.bounds.latBot,
-            maxLat: fallback.bounds.latTop,
-          });
+          const fallback = getFallbackExtent();
+          setExtent(fallback.extent);
           extentAspectRef.current = fallback.aspect;
+          const message = err instanceof Error ? err.message : "Unknown error";
+          console.error("[map] Failed to load raster for extent:", message);
+          setExtentError(message);
         }
       });
     return () => {
@@ -752,7 +785,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
       map.addSource("base-low", {
         type: "image",
-        url: "/map/generated/base_low.png",
+        url: MAP_IMAGE_URL,
         coordinates: getImageCoords(extent),
       });
       map.addLayer({
@@ -764,7 +797,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
       map.addSource("base-mid", {
         type: "image",
-        url: "/map/generated/base_mid.png",
+        url: MAP_IMAGE_MID_URL,
         coordinates: getImageCoords(extent),
       });
       map.addLayer({
@@ -784,7 +817,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       hiSources.forEach((source) => {
         map.addSource(`base-hi-${source.id}`, {
           type: "image",
-          url: `/map/generated/base_hi_${source.id}.png`,
+          url: MAP_IMAGE_HI_URL(source.id),
           coordinates: getImageCoords(source.extent),
         });
         map.addLayer({
@@ -975,6 +1008,24 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     <div className={wrapperClassName}>
       <div className="maplibre-container" ref={mapContainerRef} />
       <div className="map-tooltip-layer">
+        {import.meta.env.DEV && extentError ? (
+          <div
+            className="map-tooltip"
+            style={{
+              left: 16,
+              top: 16,
+              maxWidth: 320,
+              borderColor: "#f87171",
+            }}
+          >
+            <div className="tooltip-row">
+              <span className="username-link">Map raster failed to load</span>
+            </div>
+            <div className="tooltip-row">
+              <span className="muted small">{extentError}</span>
+            </div>
+          </div>
+        ) : null}
         {hoverState && hoverPlayer ? (
           <div
             className="map-tooltip"
