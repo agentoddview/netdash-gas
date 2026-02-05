@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import LiveMap from "./LiveMap";
 import { useLivePlayers } from "./hooks/useLivePlayers";
 import { globalStyles, shortenServerId, type Server } from "./dashboard";
@@ -44,9 +44,6 @@ const MapOnlyPage: React.FC = () => {
     <div className="map-only">
       <style>{globalStyles}</style>
       <div className="map-only-root">
-        <Link to="/" className="map-only-back">
-          Back to Dashboard
-        </Link>
         <div className="map-only-body">
           <LiveMap
             servers={servers}
@@ -57,6 +54,23 @@ const MapOnlyPage: React.FC = () => {
             resizeKey={resizeTick}
             formatServerId={shortenServerId}
           />
+          <div className="map-only-overlay">
+            <label htmlFor="map-only-server" className="map-only-label">
+              Server
+            </label>
+            <select
+              id="map-only-server"
+              className="map-only-select"
+              value={selectedServerId ?? ""}
+              onChange={(e) => setSelectedServerId(e.target.value)}
+            >
+              {servers.map((server) => (
+                <option key={server.serverId} value={server.serverId}>
+                  {shortenServerId(server.serverId)}
+                </option>
+              ))}
+            </select>
+          </div>
           {loading && servers.length === 0 && (
             <div className="map-only-loading">Loading servers...</div>
           )}
