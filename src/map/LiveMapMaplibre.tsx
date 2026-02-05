@@ -56,6 +56,7 @@ type PlayerFeatureProperties = {
 const MAP_IMAGE_URL = "/map/base.png";
 const HALF_WIDTH_LNG = 0.05;
 const DEG2RAD = Math.PI / 180;
+const MIN_READY_SIZE = 300;
 
 type Extent = {
   minLng: number;
@@ -229,6 +230,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const initialFitRafRef = useRef<number | null>(null);
   const autoFitTimerRef = useRef<number | null>(null);
   const lastAutoFitSizeRef = useRef<{ w: number; h: number } | null>(null);
+  const lastObservedSizeRef = useRef<{ w: number; h: number } | null>(null);
+  const stableSizeCountRef = useRef(0);
+  const stabilityRafRef = useRef<number | null>(null);
+  const stabilityRaf2Ref = useRef<number | null>(null);
   const hasUserInteractedRef = useRef(false);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
@@ -247,6 +252,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
 
+  const logDebug = useCallback((label: string, payload: Record<string, unknown>) => {
+    if (!import.meta.env.DEV) return;
+    console.debug(label, payload);
+  }, []);
+
   const doInitialFit = useCallback(
     (
       map: maplibregl.Map,
@@ -254,12 +264,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       imageAspect: number
     ) => {
       map.resize();
+      const containerEl = map.getContainer();
+      const rect = containerEl.getBoundingClientRect();
+      const canvasEl = map.getCanvas();
+      logDebug("[map] fit attempt", {
+        containerClient: { w: containerEl.clientWidth, h: containerEl.clientHeight },
+        containerRect: { w: rect.width, h: rect.height },
+        canvasSize: { w: canvasEl.width, h: canvasEl.height },
+        zoomBefore: map.getZoom(),
+        bounds,
+      });
       map.fitBounds(bounds, { padding: 40, duration: 0 });
 
       const canvas = map.getCanvas();
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       const containerAspect = w > 0 && h > 0 ? w / h : null;
+
+      const fitZoom = map.getZoom();
+      map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
+      map.setMaxZoom(Math.max(Math.min(MAX_ZOOM, fitZoom + 12), 22));
 
       // If the container is wider than the image aspect, bump zoom so the map
       // fills width (cover) instead of showing huge side gutters (contain).
@@ -279,23 +303,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         map.jumpTo({ center: map.getCenter(), zoom: clamped });
       }
 
-      const fitZoom = map.getZoom();
-      map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
-      map.setMaxZoom(Math.max(Math.min(MAX_ZOOM, fitZoom + 12), 22));
+      logDebug("[map] fit result", {
+        zoomAfter: map.getZoom(),
+        containerAspect,
+        imageAspect,
+      });
     },
-    []
+    [logDebug]
   );
 
   const scheduleAutoFit = useCallback(
     (
       map: maplibregl.Map,
       bounds: maplibregl.LngLatBoundsLike,
-      reason: "load" | "resize",
+      reason: "load" | "resize" | "fullscreen",
       imageAspect: number
     ) => {
       if (hasUserInteractedRef.current) return;
       const { w, h } = containerSizeRef.current;
-      if (w < 200 || h < 200) return;
+      if (w < MIN_READY_SIZE || h < MIN_READY_SIZE) return;
+      if (stableSizeCountRef.current < 2) return;
 
       if (autoFitTimerRef.current !== null) {
         window.clearTimeout(autoFitTimerRef.current);
@@ -304,14 +331,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         autoFitTimerRef.current = null;
         if (hasUserInteractedRef.current) return;
         const size = containerSizeRef.current;
-        if (size.w < 200 || size.h < 200) return;
+        if (size.w < MIN_READY_SIZE || size.h < MIN_READY_SIZE) return;
         const lastSize = lastAutoFitSizeRef.current;
         const dw = lastSize ? Math.abs(size.w - lastSize.w) : Infinity;
         const dh = lastSize ? Math.abs(size.h - lastSize.h) : Infinity;
         const widthDeltaRatio = lastSize ? dw / Math.max(1, lastSize.w) : 1;
         const heightDeltaRatio = lastSize ? dh / Math.max(1, lastSize.h) : 1;
         const significantChange =
-          !lastSize || dw > 40 || dh > 40 || widthDeltaRatio > 0.05 || heightDeltaRatio > 0.05;
+          !lastSize || dw > 40 || dh > 40 || widthDeltaRatio > 0.1 || heightDeltaRatio > 0.1;
         if (!significantChange && reason !== "load") return;
         doInitialFit(map, bounds, imageAspect);
         lastAutoFitSizeRef.current = { w: size.w, h: size.h };
@@ -598,6 +625,45 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const w = resizeTarget.clientWidth;
       const h = resizeTarget.clientHeight;
       containerSizeRef.current = { w, h };
+      const rect = resizeTarget.getBoundingClientRect();
+      const lastObserved = lastObservedSizeRef.current;
+      const changed =
+        !lastObserved || Math.abs(lastObserved.w - w) >= 1 || Math.abs(lastObserved.h - h) >= 1;
+      if (changed) {
+        stableSizeCountRef.current = 0;
+      }
+      lastObservedSizeRef.current = { w, h };
+      if (stabilityRafRef.current !== null) {
+        cancelAnimationFrame(stabilityRafRef.current);
+        stabilityRafRef.current = null;
+      }
+      if (stabilityRaf2Ref.current !== null) {
+        cancelAnimationFrame(stabilityRaf2Ref.current);
+        stabilityRaf2Ref.current = null;
+      }
+      const snapshot = { w, h };
+      stabilityRafRef.current = requestAnimationFrame(() => {
+        stabilityRafRef.current = null;
+        const current = containerSizeRef.current;
+        if (Math.abs(current.w - snapshot.w) < 1 && Math.abs(current.h - snapshot.h) < 1) {
+          stableSizeCountRef.current = Math.max(stableSizeCountRef.current, 1);
+          stabilityRaf2Ref.current = requestAnimationFrame(() => {
+            stabilityRaf2Ref.current = null;
+            const now = containerSizeRef.current;
+            if (Math.abs(now.w - snapshot.w) < 1 && Math.abs(now.h - snapshot.h) < 1) {
+              stableSizeCountRef.current = Math.max(stableSizeCountRef.current, 2);
+            }
+          });
+        }
+      });
+      logDebug("[map] resize tick", {
+        w,
+        h,
+        rectW: rect.width,
+        rectH: rect.height,
+        zoom: activeMap.getZoom(),
+        stableCount: stableSizeCountRef.current,
+      });
       if (w > 50 && h > 50 && boundsRef?.current) {
         // Fullscreen looked correct because it triggered a resize after layout settled.
         // We only auto-fit once the container has a real, stable size.
@@ -613,6 +679,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     });
     const handleFullscreen = () => {
       map.resize();
+      const containerEl = map.getContainer();
+      logDebug("[map] fullscreenchange", {
+        w: containerEl.clientWidth,
+        h: containerEl.clientHeight,
+        rectW: containerEl.getBoundingClientRect().width,
+        rectH: containerEl.getBoundingClientRect().height,
+        zoom: map.getZoom(),
+      });
+      if (boundsRef?.current) {
+        scheduleAutoFit(map, boundsRef.current, "fullscreen", extentAspectRef.current);
+      }
     };
     document.addEventListener("fullscreenchange", handleFullscreen);
 
@@ -844,6 +921,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (initialFitRafRef.current !== null) {
         cancelAnimationFrame(initialFitRafRef.current);
         initialFitRafRef.current = null;
+      }
+      if (stabilityRafRef.current !== null) {
+        cancelAnimationFrame(stabilityRafRef.current);
+        stabilityRafRef.current = null;
+      }
+      if (stabilityRaf2Ref.current !== null) {
+        cancelAnimationFrame(stabilityRaf2Ref.current);
+        stabilityRaf2Ref.current = null;
       }
       if (autoFitTimerRef.current !== null) {
         window.clearTimeout(autoFitTimerRef.current);

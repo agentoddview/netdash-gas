@@ -386,6 +386,10 @@ const DashboardPage: React.FC = () => {
     const onUp = (e: PointerEvent) => {
       if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
       setDragging(false);
+      if (import.meta.env.DEV && contentGridRef.current) {
+        const rect = contentGridRef.current.getBoundingClientRect();
+        console.debug("[map] splitter end", { w: rect.width, h: rect.height });
+      }
       if (resizeHandleRef.current && pointerIdRef.current !== null) {
         try {
           resizeHandleRef.current.releasePointerCapture(pointerIdRef.current);
