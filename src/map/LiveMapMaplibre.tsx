@@ -62,6 +62,7 @@ const FALLBACK_IMAGE_SIZE = { w: 15469, h: 9504 };
 const HALF_WIDTH_LNG = 0.05;
 const DEG2RAD = Math.PI / 180;
 const MIN_READY_SIZE = 300;
+const ENSURE_FIT_TIMEOUT_MS = 2000;
 
 type Extent = {
   minLng: number;
@@ -135,40 +136,6 @@ const loadMapExtent = async (): Promise<ExtentInfo> => {
     imageWidth: img.naturalWidth,
     imageHeight: img.naturalHeight,
   });
-  if (import.meta.env.DEV) {
-    console.log(
-      "[map] raster size",
-      img.naturalWidth,
-      img.naturalHeight,
-      "aspect",
-      aspect
-    );
-    const quadUrls = ["q0", "q1", "q2", "q3"].map((id) => MAP_IMAGE_HI_URL(id));
-    Promise.all(
-      quadUrls.map(
-        (url) =>
-          new Promise<{ url: string; w: number; h: number }>((resolve, reject) => {
-            const qImg = new Image();
-            qImg.src = url;
-            qImg.onload = () => resolve({ url, w: qImg.naturalWidth, h: qImg.naturalHeight });
-            qImg.onerror = () => reject(new Error(`Failed to load ${url}`));
-          })
-      )
-    )
-      .then((sizes) => {
-        sizes.forEach((size) => {
-          console.log("[map] quadrant size", size.url, size.w, size.h);
-        });
-        const topW = sizes[0].w + sizes[1].w;
-        const botW = sizes[2].w + sizes[3].w;
-        const leftH = sizes[0].h + sizes[2].h;
-        const rightH = sizes[1].h + sizes[3].h;
-        console.log("[map] quadrant totals", { topW, botW, leftH, rightH });
-      })
-      .catch(() => {
-        // ignore quadrant logging errors
-      });
-  }
   return {
     extent: {
       minLng: bounds.lngL,
@@ -255,10 +222,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const initialFitRafRef = useRef<number | null>(null);
   const autoFitTimerRef = useRef<number | null>(null);
   const lastAutoFitSizeRef = useRef<{ w: number; h: number } | null>(null);
-  const lastObservedSizeRef = useRef<{ w: number; h: number } | null>(null);
-  const stableSizeCountRef = useRef(0);
-  const stabilityRafRef = useRef<number | null>(null);
-  const stabilityRaf2Ref = useRef<number | null>(null);
+  const ensureFitRafRef = useRef<number | null>(null);
+  const ensureFitRaf2Ref = useRef<number | null>(null);
+  const ensureFitTimerRef = useRef<number | null>(null);
+  const ensureFitStartRef = useRef<number | null>(null);
   const hasUserInteractedRef = useRef(false);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
@@ -277,11 +244,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
 
-  const logDebug = useCallback((label: string, payload: Record<string, unknown>) => {
-    if (!import.meta.env.DEV) return;
-    console.debug(label, payload);
-  }, []);
-
   const doInitialFit = useCallback(
     (
       map: maplibregl.Map,
@@ -289,16 +251,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       imageAspect: number
     ) => {
       map.resize();
-      const containerEl = map.getContainer();
-      const rect = containerEl.getBoundingClientRect();
-      const canvasEl = map.getCanvas();
-      logDebug("[map] fit attempt", {
-        containerClient: { w: containerEl.clientWidth, h: containerEl.clientHeight },
-        containerRect: { w: rect.width, h: rect.height },
-        canvasSize: { w: canvasEl.width, h: canvasEl.height },
-        zoomBefore: map.getZoom(),
-        bounds,
-      });
       map.fitBounds(bounds, { padding: 40, duration: 0 });
 
       const canvas = map.getCanvas();
@@ -316,25 +268,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         const extraZoom = Math.log2(containerAspect / imageAspect);
         const z0 = map.getZoom();
         const z1 = z0 + extraZoom;
-        if (import.meta.env.DEV) {
-          console.debug(
-            "[map] cover-fit",
-            { containerAspect, imageAspect, extraZoom, z0, z1 }
-          );
-        }
         const minZoom = map.getMinZoom();
         const maxZoom = map.getMaxZoom();
         const clamped = Math.min(maxZoom, Math.max(minZoom, z1));
         map.jumpTo({ center: map.getCenter(), zoom: clamped });
       }
 
-      logDebug("[map] fit result", {
-        zoomAfter: map.getZoom(),
-        containerAspect,
-        imageAspect,
-      });
     },
-    [logDebug]
+    []
   );
 
   const scheduleAutoFit = useCallback(
@@ -347,7 +288,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (hasUserInteractedRef.current) return;
       const { w, h } = containerSizeRef.current;
       if (w < MIN_READY_SIZE || h < MIN_READY_SIZE) return;
-      if (stableSizeCountRef.current < 2) return;
 
       if (autoFitTimerRef.current !== null) {
         window.clearTimeout(autoFitTimerRef.current);
@@ -373,6 +313,60 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [doInitialFit]
   );
 
+  const ensureInitialFit = useCallback(() => {
+    if (hasUserInteractedRef.current || didInitialFitRef.current) return;
+    const map = mapRef.current;
+    const bounds = boundsRef?.current;
+    if (!map || !bounds) return;
+    const container = map.getContainer();
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (w < MIN_READY_SIZE || h < MIN_READY_SIZE) return;
+    if (ensureFitRafRef.current !== null || ensureFitRaf2Ref.current !== null) return;
+    const snapshot = { w, h };
+    ensureFitRafRef.current = requestAnimationFrame(() => {
+      ensureFitRafRef.current = null;
+      if (hasUserInteractedRef.current || didInitialFitRef.current) return;
+      const w1 = container.clientWidth;
+      const h1 = container.clientHeight;
+      if (Math.abs(w1 - snapshot.w) > 1 || Math.abs(h1 - snapshot.h) > 1) return;
+      ensureFitRaf2Ref.current = requestAnimationFrame(() => {
+        ensureFitRaf2Ref.current = null;
+        if (hasUserInteractedRef.current || didInitialFitRef.current) return;
+        const w2 = container.clientWidth;
+        const h2 = container.clientHeight;
+        if (Math.abs(w2 - snapshot.w) > 1 || Math.abs(h2 - snapshot.h) > 1) return;
+        doInitialFit(map, bounds, extentAspectRef.current);
+        didInitialFitRef.current = true;
+      });
+    });
+  }, [boundsRef, doInitialFit, mapRef]);
+
+  const startEnsureInitialFit = useCallback(() => {
+    if (ensureFitTimerRef.current !== null) return;
+    ensureFitStartRef.current = performance.now();
+    const tick = () => {
+      if (hasUserInteractedRef.current || didInitialFitRef.current) {
+        if (ensureFitTimerRef.current !== null) {
+          window.clearTimeout(ensureFitTimerRef.current);
+          ensureFitTimerRef.current = null;
+        }
+        return;
+      }
+      ensureInitialFit();
+      const start = ensureFitStartRef.current ?? performance.now();
+      if (
+        !didInitialFitRef.current &&
+        performance.now() - start < ENSURE_FIT_TIMEOUT_MS
+      ) {
+        ensureFitTimerRef.current = window.setTimeout(tick, 120);
+      } else {
+        ensureFitTimerRef.current = null;
+      }
+    };
+    tick();
+  }, [ensureInitialFit]);
+
   useEffect(() => {
     const container = mapContainerRef.current?.parentElement ?? mapContainerRef.current;
     if (!container) return;
@@ -391,22 +385,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     return () => {
       ro.disconnect();
     };
-  }, []);
+  }, [startEnsureInitialFit]);
 
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const urls = [MAP_IMAGE_URL, MAP_IMAGE_MID_URL];
-    urls.forEach(async (url) => {
-      try {
-        const res = await fetch(url, { method: "HEAD" });
-        if (!res.ok) {
-          console.warn("[map] raster missing", url, res.status);
-        }
-      } catch (err) {
-        console.warn("[map] raster HEAD failed", url, err);
-      }
-    });
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -416,6 +396,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         setExtent(next.extent);
         extentAspectRef.current = next.aspect;
         setExtentError(null);
+        startEnsureInitialFit();
       })
       .catch((err) => {
         if (!cancelled) {
@@ -425,6 +406,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           const message = err instanceof Error ? err.message : "Unknown error";
           console.error("[map] Failed to load raster for extent:", message);
           setExtentError(message);
+          startEnsureInitialFit();
         }
       });
     return () => {
@@ -658,45 +640,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const w = resizeTarget.clientWidth;
       const h = resizeTarget.clientHeight;
       containerSizeRef.current = { w, h };
-      const rect = resizeTarget.getBoundingClientRect();
-      const lastObserved = lastObservedSizeRef.current;
-      const changed =
-        !lastObserved || Math.abs(lastObserved.w - w) >= 1 || Math.abs(lastObserved.h - h) >= 1;
-      if (changed) {
-        stableSizeCountRef.current = 0;
-      }
-      lastObservedSizeRef.current = { w, h };
-      if (stabilityRafRef.current !== null) {
-        cancelAnimationFrame(stabilityRafRef.current);
-        stabilityRafRef.current = null;
-      }
-      if (stabilityRaf2Ref.current !== null) {
-        cancelAnimationFrame(stabilityRaf2Ref.current);
-        stabilityRaf2Ref.current = null;
-      }
-      const snapshot = { w, h };
-      stabilityRafRef.current = requestAnimationFrame(() => {
-        stabilityRafRef.current = null;
-        const current = containerSizeRef.current;
-        if (Math.abs(current.w - snapshot.w) < 1 && Math.abs(current.h - snapshot.h) < 1) {
-          stableSizeCountRef.current = Math.max(stableSizeCountRef.current, 1);
-          stabilityRaf2Ref.current = requestAnimationFrame(() => {
-            stabilityRaf2Ref.current = null;
-            const now = containerSizeRef.current;
-            if (Math.abs(now.w - snapshot.w) < 1 && Math.abs(now.h - snapshot.h) < 1) {
-              stableSizeCountRef.current = Math.max(stableSizeCountRef.current, 2);
-            }
-          });
-        }
-      });
-      logDebug("[map] resize tick", {
-        w,
-        h,
-        rectW: rect.width,
-        rectH: rect.height,
-        zoom: activeMap.getZoom(),
-        stableCount: stableSizeCountRef.current,
-      });
       if (w > 50 && h > 50 && boundsRef?.current) {
         // Fullscreen looked correct because it triggered a resize after layout settled.
         // We only auto-fit once the container has a real, stable size.
@@ -712,14 +655,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     });
     const handleFullscreen = () => {
       map.resize();
-      const containerEl = map.getContainer();
-      logDebug("[map] fullscreenchange", {
-        w: containerEl.clientWidth,
-        h: containerEl.clientHeight,
-        rectW: containerEl.getBoundingClientRect().width,
-        rectH: containerEl.getBoundingClientRect().height,
-        zoom: map.getZoom(),
-      });
       if (boundsRef?.current) {
         scheduleAutoFit(map, boundsRef.current, "fullscreen", extentAspectRef.current);
       }
@@ -828,31 +763,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
         });
       });
-      if (import.meta.env.DEV) {
-        map.addSource("map-bounds", {
-          type: "geojson",
-          data: {
-            type: "Feature",
-            geometry: {
-              type: "LineString",
-              coordinates: [
-                [extent.minLng, extent.minLat],
-                [extent.maxLng, extent.minLat],
-                [extent.maxLng, extent.maxLat],
-                [extent.minLng, extent.maxLat],
-                [extent.minLng, extent.minLat],
-              ],
-            },
-            properties: {},
-          },
-        });
-        map.addLayer({
-          id: "map-bounds-line",
-          type: "line",
-          source: "map-bounds",
-          paint: { "line-color": "#f97316", "line-width": 2, "line-opacity": 0.6 },
-        });
-      }
       map.addSource("players", {
         type: "geojson",
         data: featureCollectionRef.current,
@@ -898,6 +808,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           scheduleAutoFit(map, bounds, "load", extentAspectRef.current);
         }
       }
+      startEnsureInitialFit();
       map.scrollZoom.enable();
       map.doubleClickZoom.enable();
       map.dragPan.enable();
@@ -955,13 +866,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         cancelAnimationFrame(initialFitRafRef.current);
         initialFitRafRef.current = null;
       }
-      if (stabilityRafRef.current !== null) {
-        cancelAnimationFrame(stabilityRafRef.current);
-        stabilityRafRef.current = null;
+      if (ensureFitRafRef.current !== null) {
+        cancelAnimationFrame(ensureFitRafRef.current);
+        ensureFitRafRef.current = null;
       }
-      if (stabilityRaf2Ref.current !== null) {
-        cancelAnimationFrame(stabilityRaf2Ref.current);
-        stabilityRaf2Ref.current = null;
+      if (ensureFitRaf2Ref.current !== null) {
+        cancelAnimationFrame(ensureFitRaf2Ref.current);
+        ensureFitRaf2Ref.current = null;
+      }
+      if (ensureFitTimerRef.current !== null) {
+        window.clearTimeout(ensureFitTimerRef.current);
+        ensureFitTimerRef.current = null;
       }
       if (autoFitTimerRef.current !== null) {
         window.clearTimeout(autoFitTimerRef.current);
@@ -990,6 +905,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     extent,
     scheduleAutoFit,
     containerReady,
+    startEnsureInitialFit,
   ]);
 
   const hoverPlayer = hoverState ? playerById.get(hoverState.userId) : null;
