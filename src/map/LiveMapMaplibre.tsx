@@ -54,9 +54,8 @@ type PlayerFeatureProperties = {
 };
 
 const MAP_IMAGE_URL = "/map/base.png";
-const HALF_WIDTH_LNG = 0.5;
+const HALF_WIDTH_LNG = 0.05;
 const DEG2RAD = Math.PI / 180;
-const RAD2DEG = 180 / Math.PI;
 
 type Extent = {
   minLng: number;
@@ -74,40 +73,97 @@ const clamp01 = (value: number) => {
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
-const mercatorYFromLat = (latDeg: number) => {
-  const lat = clampLat(latDeg);
-  const rad = lat * DEG2RAD;
-  return Math.log(Math.tan(Math.PI / 4 + rad / 2));
-};
+function mercatorYFromLat(latDeg: number) {
+  const lat = (clampLat(latDeg) * Math.PI) / 180;
+  return Math.log(Math.tan(Math.PI / 4 + lat / 2));
+}
 
-const latFromMercatorY = (y: number) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * RAD2DEG;
+function latFromMercatorY(y: number) {
+  return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
+}
 
-// WebMercator y is non-linear in latitude. We compute lat bounds from Mercator y
-// so the projected width/height matches the image aspect (avoids vertical warp).
-const computeExtentForAspect = (aspect: number): Extent => {
-  const halfWidthLng = HALF_WIDTH_LNG;
-  const xSpan = 2 * halfWidthLng * DEG2RAD;
-  const ySpan = xSpan / aspect;
-  const halfY = ySpan / 2;
+function computeAspectCorrectImageCoords(opts: {
+  centerLng: number;
+  centerLat: number;
+  halfWidthLng: number;
+  imageWidth: number;
+  imageHeight: number;
+}) {
+  const { centerLng, centerLat, halfWidthLng, imageWidth, imageHeight } = opts;
+  const aspect = imageWidth / imageHeight;
+  const y0 = mercatorYFromLat(centerLat);
+  // Mercator x is linear in radians. Convert degrees to radians for projected width.
+  const projectedWidth = 2 * halfWidthLng * DEG2RAD;
+  const projectedHalfHeight = (projectedWidth / aspect) / 2;
+  const yTop = y0 + projectedHalfHeight;
+  const yBot = y0 - projectedHalfHeight;
+  const latTop = latFromMercatorY(yTop);
+  const latBot = latFromMercatorY(yBot);
+  const lngL = centerLng - halfWidthLng;
+  const lngR = centerLng + halfWidthLng;
   return {
-    minLng: -halfWidthLng,
-    maxLng: halfWidthLng,
-    minLat: latFromMercatorY(-halfY),
-    maxLat: latFromMercatorY(halfY),
+    coords: [
+      [lngL, latTop],
+      [lngR, latTop],
+      [lngR, latBot],
+      [lngL, latBot],
+    ] as [number, number][],
+    bounds: { lngL, lngR, latTop, latBot },
+    aspect,
   };
-};
+}
 
 const loadMapExtent = async (): Promise<Extent> => {
   const img = new Image();
   img.src = MAP_IMAGE_URL;
   await img.decode();
-  const aspect = img.naturalWidth / img.naturalHeight;
+  const { bounds, aspect } = computeAspectCorrectImageCoords({
+    centerLng: 0,
+    centerLat: 0,
+    halfWidthLng: HALF_WIDTH_LNG,
+    imageWidth: img.naturalWidth,
+    imageHeight: img.naturalHeight,
+  });
   if (import.meta.env.DEV) {
-    console.debug(
-      `[LiveMap] base.png size: ${img.naturalWidth}x${img.naturalHeight} (aspect ${aspect.toFixed(4)})`
+    console.log(
+      "[map] raster size",
+      img.naturalWidth,
+      img.naturalHeight,
+      "aspect",
+      aspect
     );
+    const quadUrls = ["q0", "q1", "q2", "q3"].map((id) => `/map/generated/base_hi_${id}.png`);
+    Promise.all(
+      quadUrls.map(
+        (url) =>
+          new Promise<{ url: string; w: number; h: number }>((resolve, reject) => {
+            const qImg = new Image();
+            qImg.src = url;
+            qImg.onload = () => resolve({ url, w: qImg.naturalWidth, h: qImg.naturalHeight });
+            qImg.onerror = () => reject(new Error(`Failed to load ${url}`));
+          })
+      )
+    )
+      .then((sizes) => {
+        sizes.forEach((size) => {
+          console.log("[map] quadrant size", size.url, size.w, size.h);
+        });
+        const topW = sizes[0].w + sizes[1].w;
+        const botW = sizes[2].w + sizes[3].w;
+        const leftH = sizes[0].h + sizes[2].h;
+        const rightH = sizes[1].h + sizes[3].h;
+        console.log("[map] quadrant totals", { topW, botW, leftH, rightH });
+      })
+      .catch(() => {
+        // ignore quadrant logging errors
+      });
   }
-  return computeExtentForAspect(aspect);
+  return {
+    minLng: bounds.lngL,
+    maxLng: bounds.lngR,
+    minLat: bounds.latBot,
+    maxLat: bounds.latTop,
+  };
 };
 
 const getImageCoords = (extent: Extent): [[number, number], [number, number], [number, number], [number, number]] => [
@@ -248,7 +304,19 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setExtent(computeExtentForAspect(1));
+          const fallback = computeAspectCorrectImageCoords({
+            centerLng: 0,
+            centerLat: 0,
+            halfWidthLng: HALF_WIDTH_LNG,
+            imageWidth: 1,
+            imageHeight: 1,
+          });
+          setExtent({
+            minLng: fallback.bounds.lngL,
+            maxLng: fallback.bounds.lngR,
+            minLat: fallback.bounds.latBot,
+            maxLat: fallback.bounds.latTop,
+          });
         }
       });
     return () => {
