@@ -1,14 +1,11 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import "./dashboardLayout.css";
-import { Link } from "react-router-dom";
 import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap from "./LiveMap";
-import { ModActionButton } from "./components/moderation/ModActionButton";
-import AppShell from "./components/AppShell";
+import PlayerRowItem from "./PlayerRow";
+import MapShell from "./components/MapShell";
 import { nameColorForPlayer } from "./utils/nameColor";
-import { Avatar } from "./components/Avatar";
 import ServerModerationModal from "./components/ServerModerationModal";
-import PlayerStats from "./components/PlayerStats";
 
 type Summary = {
   onlineTotal: number;
@@ -152,25 +149,7 @@ const DashboardPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
-  const DEFAULT_SPLIT = 0.34;
-  const SPLIT_KEY = "netdash.split.main";
-  const clampSplit = (value: number) => Math.min(0.55, Math.max(0.18, value));
-  const [split, setSplit] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SPLIT_KEY);
-      const parsed = saved ? Number(saved) : NaN;
-      if (Number.isFinite(parsed)) return clampSplit(parsed);
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_SPLIT;
-  }); // fraction of width for player list
-  const [dragging, setDragging] = useState(false);
-  const resizeHandleRef = useRef<HTMLDivElement | null>(null);
-  const pointerIdRef = useRef<number | null>(null);
-  const resizeRafRef = useRef<number | null>(null);
-  const [resizeTick, setResizeTick] = useState(0);
-  const contentGridRef = useRef<HTMLDivElement | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -350,74 +329,6 @@ const DashboardPage: React.FC = () => {
   const avatarUrl = (userId: number) => avatarMap[userId] || headshotApiUrl(userId);
   const canModerateServers = !!user?.permissions?.canModerate;
   const handleSelectServer = useCallback((id: string) => setSelectedServerId(id), []);
-  const scheduleResize = useCallback(() => {
-    if (resizeRafRef.current !== null) return;
-    resizeRafRef.current = requestAnimationFrame(() => {
-      resizeRafRef.current = null;
-      setResizeTick((tick) => tick + 1);
-    });
-  }, []);
-
-  const handleStartDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragging(true);
-    pointerIdRef.current = e.pointerId;
-    resizeHandleRef.current?.setPointerCapture(e.pointerId);
-  }, []);
-
-  const handleResetSplit = useCallback(() => {
-    setSplit(DEFAULT_SPLIT);
-    scheduleResize();
-  }, [DEFAULT_SPLIT, scheduleResize]);
-  const roleEntries = summary?.onlineByRole ? Object.entries(summary.onlineByRole) : [];
-
-  useEffect(() => {
-    if (!dragging) return;
-    const onMove = (e: PointerEvent) => {
-      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
-      if (!contentGridRef.current) return;
-      const rect = contentGridRef.current.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const ratio = x / rect.width;
-      const clamped = clampSplit(ratio);
-      setSplit(clamped);
-      scheduleResize();
-    };
-    const onUp = (e: PointerEvent) => {
-      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
-      setDragging(false);
-      if (resizeHandleRef.current && pointerIdRef.current !== null) {
-        try {
-          resizeHandleRef.current.releasePointerCapture(pointerIdRef.current);
-        } catch {
-          // ignore capture release errors
-        }
-      }
-      pointerIdRef.current = null;
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-  }, [dragging, scheduleResize]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SPLIT_KEY, String(split));
-    } catch {
-      // ignore storage errors
-    }
-  }, [split]);
-
-  useEffect(() => {
-    return () => {
-      if (resizeRafRef.current !== null) {
-        cancelAnimationFrame(resizeRafRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!highlightedPlayerId) return;
@@ -427,239 +338,141 @@ const DashboardPage: React.FC = () => {
     }
   }, [highlightedPlayerId]);
 
+  const servers = playersState?.servers || [];
+  const currentServerId = selectedServerId ?? servers[0]?.serverId ?? "";
+
   return (
-    <AppShell
-      headerProps={{ activeTab: "main", showLiveDot: true, liveLabel: loading ? "Syncing" : "Live", title: "Operations Pulse" }}
+    <MapShell
+      activeTab="main"
+      liveLabel={loading ? "Syncing" : "Live"}
       styles={globalStyles}
-    >
-      {error && <div className="alert">Error: {error}</div>}
-
-      <section className="stats">
-        <StatCard
-          label="Players Online"
-          value={summary?.onlineTotal ?? 0}
-          accent="var(--accent-green)"
-        />
-        <StatCard
-          label="Servers Online"
-          value={summary?.serversOnline ?? 0}
-          accent="var(--accent-blue)"
-        />
-        <StatCard
-          label="Last Updated"
-          value={formatDate(summary?.lastUpdated)}
-          accent="var(--accent-purple)"
-        />
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <h2>Online by Role</h2>
-          <p className="muted">Snapshot of active roles across all servers.</p>
-        </div>
-        <div className="role-grid">
-          {roleEntries.length > 0 &&
-            roleEntries.map(([role, count]) => (
-              <div key={role} className="role-card">
-                <span className="role-name">{role}</span>
-                <span className="role-count">{count}</span>
-              </div>
+      drawerTitle="Servers & Players"
+      drawerOpen={drawerOpen}
+      onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
+      onCloseDrawer={() => setDrawerOpen(false)}
+      controls={
+        <>
+          <label htmlFor="map-shell-main-server">Server</label>
+          <select
+            id="map-shell-main-server"
+            value={currentServerId}
+            onChange={(event) => handleSelectServer(event.target.value)}
+          >
+            {servers.map((server) => (
+              <option key={server.serverId} value={server.serverId}>
+                {shortenServerId(server.serverId)}
+              </option>
             ))}
-          {!loading && roleEntries.length === 0 && (
-            <p className="muted">No role data available.</p>
-          )}
-        </div>
-      </section>
-
-      <div
-        className="content-grid"
-        ref={contentGridRef}
-        style={{
-          gridTemplateColumns: `minmax(240px, ${split}fr) 14px minmax(0, ${(1 - split).toFixed(
-            2
-          )}fr)`,
-        }}
-      >
-        <section className="panel panel-servers">
-          <div className="panel-header">
-            <h2>Servers & Players</h2>
-            <p className="muted">Players grouped by the servers they are on.</p>
+          </select>
+        </>
+      }
+      stats={
+        <div className="map-shell-stat-row">
+          <div className="map-shell-card map-shell-stat">
+            <p className="muted small">Players Online</p>
+            <p className="map-shell-stat-value">{summary?.onlineTotal ?? 0}</p>
           </div>
-          <div className="server-grid">
-            {loading && <p className="muted">Loading servers...</p>}
-            {!loading && (!playersState?.servers || playersState.servers.length === 0) && (
-              <p className="muted">No servers online right now.</p>
-            )}
-            {!loading &&
-              playersState?.servers?.map((server) => {
-                const joinUrl = getJoinUrl(server);
-                const isSelected = selectedServerId === server.serverId;
-                return (
-                  <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
-                    <div className="server-header">
-                      <div>
-                        <p className="muted">Server</p>
-                        <h3>{shortenServerId(server.serverId)}</h3>
-                        <p className="muted small">Updated {formatDate(server.updatedAt)}</p>
-                      </div>
-                      <div className="server-actions">
-                        <button className="view-map" onClick={() => handleSelectServer(server.serverId)}>
-                          View Map
-                        </button>
-                        {canModerateServers && (
-                          <button
-                            className="view-map"
-                            onClick={() => {
-                              setModServerId(server.serverId);
-                              setModServerName(shortenServerId(server.serverId));
-                            }}
-                          >
-                            Tools
-                          </button>
-                        )}
-                        {joinUrl ? (
-                          <a className="join-button" href={joinUrl}>
-                            Join
-                          </a>
-                        ) : (
-                          <span className="muted small">Join unavailable</span>
-                        )}
-                      </div>
+          <div className="map-shell-card map-shell-stat">
+            <p className="muted small">Servers Online</p>
+            <p className="map-shell-stat-value">{summary?.serversOnline ?? 0}</p>
+          </div>
+          <div className="map-shell-card map-shell-stat">
+            <p className="muted small">Last Updated</p>
+            <p className="map-shell-stat-value">{formatDate(summary?.lastUpdated)}</p>
+          </div>
+          {error ? (
+            <div className="map-shell-card map-shell-stat">
+              <p className="muted small">Error</p>
+              <p className="map-shell-stat-value">{error}</p>
+            </div>
+          ) : null}
+        </div>
+      }
+      drawerContent={
+        <div className="server-grid">
+          {loading ? <p className="muted">Loading servers...</p> : null}
+          {!loading && servers.length === 0 ? <p className="muted">No servers online right now.</p> : null}
+          {!loading &&
+            servers.map((server) => {
+              const joinUrl = getJoinUrl(server);
+              const isSelected = currentServerId === server.serverId;
+              return (
+                <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
+                  <div className="server-header">
+                    <div>
+                      <p className="muted">Server</p>
+                      <h3>{shortenServerId(server.serverId)}</h3>
+                      <p className="muted small">Updated {formatDate(server.updatedAt)}</p>
                     </div>
-                    <div className="player-list player-list--scroll">
-                        {server.players && server.players.length > 0 ? (
-                          server.players.map((player) => {
-                            const isHighlighted = highlightedPlayerId === player.userId;
-                            const { color: usernameColor, icon: roleIcon } = getStaffHighlight(
-                              player.rank
-                            );
-                            const milesSource =
-                              typeof player.gameMiles === "number"
-                                ? player.gameMiles
-                                : typeof player.miles === "number"
-                                  ? player.miles
-                                  : 0;
-                            const speedSource =
-                              typeof player.speed === "number"
-                                ? player.speed
-                                : typeof player.speedMph === "number"
-                                  ? player.speedMph
-                                  : null;
-                            return (
-                              <div
-                                className={`player-row ${isHighlighted ? "player-row--selected" : ""}`}
-                                key={`${server.serverId}-${player.userId}`}
-                                data-userid={player.userId}
-                                onClick={() => {
-                                  handleSelectServer(server.serverId);
-                                  handleSelectPlayerFromRow(player.userId);
-                                }}
-                              >
-                                <div className="player-main">
-                                  <Avatar
-                                    src={avatarUrl(player.userId)}
-                                    alt={`${player.username} avatar`}
-                                    className="avatar"
-                                  />
-                                <div>
-                                  <Link
-                                    to={`/players/${player.userId}`}
-                                    className={`username-link ${
-                                      isHighlighted ? "username-link--selected" : ""
-                                    }`}
-                                    style={usernameColor ? { color: usernameColor } : undefined}
-                                    onClick={(event) => event.stopPropagation()}
-                                  >
-                                    {roleIcon && (
-                                      <span className="role-icon" aria-hidden="true">
-                                        {roleIcon}
-                                      </span>
-                                    )}
-                                    {player.username}
-                                  </Link>
-                                  <p className="muted small">{player.displayName}</p>
-                                </div>
-                              </div>
-                              <div className="player-actions">
-                                <ModActionButton player={player} serverId={server.serverId} />
-                              </div>
-                              <PlayerStats
-                                miles={milesSource}
-                                cash={player.cash ?? null}
-                                vehicleId={player.vehicle ?? null}
-                                speedMph={speedSource}
-                                routeCode={player.routeCode ?? null}
-                                currentStopCode={player.currentStopCode ?? null}
-                                serviceName={
-                                  player.freedriveEnabled ? "Freedrive" : null
-                                }
-                              />
-                            </div>
-                          );
-                        })
+                    <div className="server-actions">
+                      <button className="view-map" onClick={() => handleSelectServer(server.serverId)}>
+                        View
+                      </button>
+                      {canModerateServers ? (
+                        <button
+                          className="view-map"
+                          onClick={() => {
+                            setModServerId(server.serverId);
+                            setModServerName(shortenServerId(server.serverId));
+                          }}
+                        >
+                          Tools
+                        </button>
+                      ) : null}
+                      {joinUrl ? (
+                        <a className="join-button" href={joinUrl}>
+                          Join
+                        </a>
                       ) : (
-                        <p className="muted">No players in this server.</p>
+                        <span className="muted small">Join unavailable</span>
                       )}
                     </div>
                   </div>
-                );
-              })}
-          </div>
-        </section>
-
-        <div
-          className={`resize-handle ${dragging ? "dragging" : ""}`}
-          ref={resizeHandleRef}
-          onPointerDown={handleStartDrag}
-          onDoubleClick={handleResetSplit}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize panels"
-        />
-
-        <section className="panel map-panel">
-          <div className="panel-header">
-            <h2>Live Map</h2>
-            <p className="muted">Player positions (select server).</p>
-          </div>
-          <LiveMap
-            servers={playersState?.servers || []}
-            selectedServerId={selectedServerId}
-            onSelect={handleSelectServer}
-            highlightedPlayerId={highlightedPlayerId}
-            onSelectPlayer={handleSelectPlayerFromMap}
-            followSelected={selectionSource === "list"}
-            resizeKey={resizeTick}
-            isFullscreen={isMapFullscreen}
-            onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
-            onExitFullscreen={() => setIsMapFullscreen(false)}
-            formatServerId={shortenServerId}
-          />
-        </section>
-      </div>
+                  <div className="player-list">
+                    {server.players && server.players.length > 0 ? (
+                      server.players.map((player) => (
+                        <PlayerRowItem
+                          key={`${server.serverId}-${player.userId}`}
+                          player={player}
+                          avatarUrl={avatarUrl}
+                          serverId={server.serverId}
+                          selected={highlightedPlayerId === player.userId}
+                          onSelect={() => {
+                            handleSelectServer(server.serverId);
+                            handleSelectPlayerFromRow(player.userId);
+                          }}
+                        />
+                      ))
+                    ) : (
+                      <p className="muted">No players in this server.</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      }
+    >
+      <LiveMap
+        servers={servers}
+        selectedServerId={currentServerId || null}
+        onSelect={handleSelectServer}
+        highlightedPlayerId={highlightedPlayerId}
+        onSelectPlayer={handleSelectPlayerFromMap}
+        followSelected={selectionSource === "list"}
+        isFullscreen={isMapFullscreen}
+        onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
+        onExitFullscreen={() => setIsMapFullscreen(false)}
+        formatServerId={shortenServerId}
+        hideToolbar
+      />
       <ServerModerationModal
         isOpen={modServerId !== null}
         onClose={() => setModServerId(null)}
         serverId={modServerId ?? ""}
         serverName={modServerName}
       />
-    </AppShell>
-  );
-};
-
-const StatCard: React.FC<{ label: string; value: number | string; accent: string }> = ({
-  label,
-  value,
-  accent,
-}) => {
-  return (
-    <div className="stat-card">
-      <div className="stat-indicator" style={{ background: accent }} />
-      <div>
-        <p className="muted">{label}</p>
-        <p className="stat-value">{value}</p>
-      </div>
-    </div>
+    </MapShell>
   );
 };
 

@@ -1,0 +1,323 @@
+.map-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.map-shell-map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.map-shell-map .map-wrapper,
+.map-shell-map .map-container,
+.map-shell-map .map-viewport,
+.map-shell-map .live-map-root {
+  width: 100%;
+  height: 100%;
+}
+
+.map-shell-map .map-wrapper {
+  gap: 0;
+}
+
+.map-shell-map .map-container {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.map-shell-top-left,
+.map-shell-top-right {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  gap: 10px;
+}
+
+.map-shell-top-left {
+  top: 16px;
+  left: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: min(78vw, 720px);
+}
+
+.map-shell-top-right {
+  top: 16px;
+  right: 16px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  max-width: min(74vw, 900px);
+}
+
+.map-shell-card {
+  pointer-events: auto;
+  background: rgba(10, 15, 30, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.theme-light .map-shell-card {
+  background: rgba(245, 248, 255, 0.72);
+  border-color: rgba(17, 24, 39, 0.12);
+}
+
+.map-shell-brand-card {
+  padding: 14px 16px;
+}
+
+.map-shell-title {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 34px);
+  line-height: 1.05;
+}
+
+.map-shell-controls-card {
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.map-shell-controls-card label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.map-shell-controls-card select {
+  min-width: 170px;
+  max-width: 280px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.65);
+  color: var(--text);
+}
+
+.theme-light .map-shell-controls-card select {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.map-shell-account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.map-shell-stat-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.map-shell-stat {
+  min-width: 120px;
+  padding: 8px 10px;
+}
+
+.map-shell-stat .muted.small {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.map-shell-stat-value {
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.map-shell-drawer-toggle {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(10, 15, 30, 0.58);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.theme-light .map-shell-drawer-toggle {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(17, 24, 39, 0.12);
+}
+
+.map-shell-drawer-toggle--open {
+  left: 408px;
+}
+
+.map-shell-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  border: none;
+  background: rgba(2, 6, 23, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.map-shell-backdrop--open {
+  opacity: 1;
+  pointer-events: auto;
+  background: rgba(2, 6, 23, 0.32);
+}
+
+.map-shell-drawer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 25;
+  width: min(420px, 88vw);
+  height: 100%;
+  transform: translateX(-100%);
+  transition: transform 0.24s ease;
+  background: rgba(10, 15, 30, 0.68);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-light .map-shell-drawer {
+  background: rgba(245, 248, 255, 0.86);
+  border-right-color: rgba(17, 24, 39, 0.1);
+}
+
+.map-shell-drawer--open {
+  transform: translateX(0);
+}
+
+.map-shell-drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.map-shell-drawer-header h2 {
+  margin: 2px 0 0;
+}
+
+.map-shell-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.5);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.map-shell-drawer-body {
+  padding: 12px;
+  overflow: auto;
+  min-height: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.map-shell .server-grid {
+  overflow: visible;
+  padding-right: 0;
+}
+
+.map-shell .server-card,
+.map-shell .player-row {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+.map-shell .player-list--scroll {
+  max-height: none;
+  overflow: visible;
+}
+
+.map-shell .map-controls button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 15, 30, 0.5);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.map-shell .map-settings {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 15, 30, 0.65);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45);
+}
+
+.map-shell .map-settings select {
+  background: rgba(2, 6, 23, 0.78);
+}
+
+.servers-page-glass .servers-search {
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(10, 15, 30, 0.35);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.servers-page-glass .servers-search input {
+  background: rgba(15, 23, 42, 0.4);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.servers-page-glass .servers-search button {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.servers-page-glass .server-card-grid {
+  background: rgba(10, 15, 30, 0.34);
+  border-color: rgba(148, 163, 184, 0.34);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@media (max-width: 860px) {
+  .map-shell-top-left {
+    max-width: calc(100vw - 30px);
+  }
+
+  .map-shell-top-right {
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    max-width: calc(100vw - 24px);
+  }
+
+  .map-shell-drawer-toggle--open {
+    left: min(362px, calc(88vw - 50px));
+  }
+}
+

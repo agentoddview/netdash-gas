@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./dashboardLayout.css";
 import { useNavigate, useParams } from "react-router-dom";
 import { globalStyles, shortenServerId, getJoinUrl, type GameState, type Server, type Player } from "./dashboard";
@@ -6,13 +6,11 @@ import { useAuth } from "./AuthGate";
 import PlayerRow from "./PlayerRow";
 import LiveMap from "./LiveMap";
 import { useAvatarMap } from "./useAvatarMap";
-import AppShell from "./components/AppShell";
+import MapShell from "./components/MapShell";
 import ServerModerationModal from "./components/ServerModerationModal";
 
 const API_BASE = import.meta.env.VITE_API_URL;
-const DEFAULT_SPLIT = 0.34;
-const SPLIT_KEY = "netdash.split.server";
-const clampSplit = (value: number) => Math.min(0.55, Math.max(0.18, value));
+
 const ServerDetailPage: React.FC = () => {
   const { serverId: routeServerId } = useParams<{ serverId: string }>();
   const navigate = useNavigate();
@@ -21,25 +19,10 @@ const ServerDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(routeServerId ?? null);
-  const [split, setSplit] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SPLIT_KEY);
-      const parsed = saved ? Number(saved) : NaN;
-      if (Number.isFinite(parsed)) return clampSplit(parsed);
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_SPLIT;
-  });
-  const [dragging, setDragging] = useState(false);
-  const contentGridRef = useRef<HTMLDivElement | null>(null);
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
-  const resizeHandleRef = useRef<HTMLDivElement | null>(null);
-  const pointerIdRef = useRef<number | null>(null);
-  const resizeRafRef = useRef<number | null>(null);
-  const [resizeTick, setResizeTick] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
@@ -55,35 +38,23 @@ const ServerDetailPage: React.FC = () => {
     },
     []
   );
+
   const handleSelectPlayerFromMap = useCallback(
     (valueOrUpdater: number | null | ((prev: number | null) => number | null)) =>
       applySelection("map", valueOrUpdater),
     [applySelection]
   );
+
   const handleSelectPlayerFromRow = useCallback(
     (playerId: number) => applySelection("list", (current) => (current === playerId ? null : playerId)),
     [applySelection]
   );
 
-  const scheduleResize = useCallback(() => {
-    if (resizeRafRef.current !== null) return;
-    resizeRafRef.current = requestAnimationFrame(() => {
-      resizeRafRef.current = null;
-      setResizeTick((tick) => tick + 1);
-    });
-  }, []);
-
-  const handleStartDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragging(true);
-    pointerIdRef.current = e.pointerId;
-    resizeHandleRef.current?.setPointerCapture(e.pointerId);
-  }, []);
-
-  const handleResetSplit = useCallback(() => {
-    setSplit(DEFAULT_SPLIT);
-    scheduleResize();
-  }, [scheduleResize]);
+  useEffect(() => {
+    if (routeServerId) {
+      setSelectedServerId(routeServerId);
+    }
+  }, [routeServerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,7 +92,7 @@ const ServerDetailPage: React.FC = () => {
 
         if (cancelled) return;
         setPlayersState(playersData);
-        setSelectedServerId((prev) => prev ?? routeServerId ?? playersData?.servers?.[0]?.serverId ?? null);
+        setSelectedServerId((prev) => routeServerId ?? prev ?? playersData?.servers?.[0]?.serverId ?? null);
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : "Unknown error";
@@ -133,7 +104,7 @@ const ServerDetailPage: React.FC = () => {
       }
     };
 
-    load();
+    void load();
     const interval = setInterval(load, 5000);
     return () => {
       cancelled = true;
@@ -150,61 +121,15 @@ const ServerDetailPage: React.FC = () => {
     }
   }, [highlightedPlayerId]);
 
-  useEffect(() => {
-    if (!dragging) return;
-    const onMove = (e: PointerEvent) => {
-      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
-      if (!contentGridRef.current) return;
-      const rect = contentGridRef.current.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const ratio = x / rect.width;
-      const clamped = clampSplit(ratio);
-      setSplit(clamped);
-      scheduleResize();
-    };
-    const onUp = (e: PointerEvent) => {
-      if (pointerIdRef.current !== null && e.pointerId !== pointerIdRef.current) return;
-      setDragging(false);
-      if (resizeHandleRef.current && pointerIdRef.current !== null) {
-        try {
-          resizeHandleRef.current.releasePointerCapture(pointerIdRef.current);
-        } catch {
-          // ignore capture release errors
-        }
-      }
-      pointerIdRef.current = null;
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-  }, [dragging, scheduleResize]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SPLIT_KEY, String(split));
-    } catch {
-      // ignore storage errors
-    }
-  }, [split]);
-
-  useEffect(() => {
-    return () => {
-      if (resizeRafRef.current !== null) {
-        cancelAnimationFrame(resizeRafRef.current);
-      }
-    };
-  }, []);
+  const availableServers = playersState?.servers ?? [];
 
   const currentServer = useMemo<Server | undefined>(() => {
-    if (!playersState) return undefined;
-    return playersState.servers.find((s) => s.serverId === (selectedServerId ?? routeServerId));
-  }, [playersState, selectedServerId, routeServerId]);
+    if (!availableServers.length) return undefined;
+    const targetId = selectedServerId ?? routeServerId ?? availableServers[0]?.serverId;
+    return availableServers.find((server) => server.serverId === targetId);
+  }, [availableServers, routeServerId, selectedServerId]);
 
   const playersWithServer: Player[] = currentServer?.players || [];
-
   const { avatarUrl } = useAvatarMap(playersWithServer);
 
   if (loading) {
@@ -231,72 +156,89 @@ const ServerDetailPage: React.FC = () => {
 
   if (!currentServer) {
     return (
-      <AppShell
-        headerProps={{
-          activeTab: "servers",
-          showLiveDot: true,
-          liveLabel: loading ? "Syncing" : "Live",
-          title: "Server not found",
-        }}
-        styles={globalStyles}
-      >
+      <div className="dashboard">
+        <style>{globalStyles}</style>
         <div style={{ textAlign: "center" }}>
           <p className="muted">This server is offline or could not be found.</p>
           <button className="view-map" onClick={() => navigate("/servers")}>
             Back to Servers
           </button>
         </div>
-      </AppShell>
+      </div>
     );
   }
 
   return (
-    <AppShell
-      headerProps={{
-        activeTab: "servers",
-        showLiveDot: true,
-        liveLabel: loading ? "Syncing" : "Live",
-        title: "Operations Pulse",
-      }}
+    <MapShell
+      activeTab="servers"
+      liveLabel={loading ? "Syncing" : "Live"}
       styles={globalStyles}
-    >
-
-      <div
-        className="content-grid"
-        ref={contentGridRef}
-        style={{
-          gridTemplateColumns: `minmax(240px, ${split}fr) 14px minmax(0, ${(1 - split).toFixed(2)}fr)`,
-        }}
-      >
-        <section className="panel panel-servers">
-          <div className="panel-header">
-            <div>
-              <p className="muted small">Server</p>
-              <h2>{shortenServerId(currentServer.serverId)}</h2>
-              <p className="muted small">
-                {playersWithServer.length} players • Last updated {currentServer.updatedAt}
-              </p>
-            </div>
-            <div className="server-actions">
-              <button className="view-map" onClick={() => navigate("/servers")}>
-                Back
-              </button>
-              {canModerateServers && (
-                <button
-                  className="view-map"
-                  onClick={() => {
-                    setModServerId(currentServer.serverId);
-                    setModServerName(shortenServerId(currentServer.serverId));
-                  }}
-                >
-                  Tools
+      drawerTitle={`Server ${shortenServerId(currentServer.serverId)}`}
+      drawerOpen={drawerOpen}
+      onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
+      onCloseDrawer={() => setDrawerOpen(false)}
+      controls={
+        <>
+          <label htmlFor="map-shell-server-detail">Server</label>
+          <select
+            id="map-shell-server-detail"
+            value={currentServer.serverId}
+            onChange={(event) => {
+              const nextServerId = event.target.value;
+              setSelectedServerId(nextServerId);
+              setHighlightedPlayerId(null);
+              navigate(`/servers/${nextServerId}`);
+            }}
+          >
+            {availableServers.map((server) => (
+              <option key={server.serverId} value={server.serverId}>
+                {shortenServerId(server.serverId)}
+              </option>
+            ))}
+          </select>
+        </>
+      }
+      stats={
+        <div className="map-shell-stat-row">
+          <div className="map-shell-card map-shell-stat">
+            <p className="muted small">Server Players</p>
+            <p className="map-shell-stat-value">{playersWithServer.length}</p>
+          </div>
+          <div className="map-shell-card map-shell-stat">
+            <p className="muted small">Updated</p>
+            <p className="map-shell-stat-value">{currentServer.updatedAt}</p>
+          </div>
+        </div>
+      }
+      drawerContent={
+        <>
+          <div className="server-card server-card-selected">
+            <div className="server-header">
+              <div>
+                <p className="muted small">Server</p>
+                <h3>{shortenServerId(currentServer.serverId)}</h3>
+              </div>
+              <div className="server-actions">
+                <button className="view-map" onClick={() => navigate("/servers")}>
+                  Back
                 </button>
-              )}
-              {getJoinUrl(currentServer) ? (
-                <a className="join-button" href={getJoinUrl(currentServer) ?? "#"}>
-                  Join
-                </a>
-              ) : null}
+                {canModerateServers ? (
+                  <button
+                    className="view-map"
+                    onClick={() => {
+                      setModServerId(currentServer.serverId);
+                      setModServerName(shortenServerId(currentServer.serverId));
+                    }}
+                  >
+                    Tools
+                  </button>
+                ) : null}
+                {getJoinUrl(currentServer) ? (
+                  <a className="join-button" href={getJoinUrl(currentServer) ?? "#"}>
+                    Join
+                  </a>
+                ) : null}
+              </div>
             </div>
           </div>
           <div className="player-list player-list--scroll">
@@ -315,46 +257,31 @@ const ServerDetailPage: React.FC = () => {
               <p className="muted">No players in this server.</p>
             )}
           </div>
-        </section>
-
-        <div
-          className={`resize-handle ${dragging ? "dragging" : ""}`}
-          ref={resizeHandleRef}
-          onPointerDown={handleStartDrag}
-          onDoubleClick={handleResetSplit}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize panels"
-        />
-
-        <section className="panel map-panel">
-          <div className="panel-header">
-            <h2>Live Map</h2>
-            <p className="muted">Player positions (this server).</p>
-          </div>
-          <LiveMap
-            servers={[currentServer]}
-            selectedServerId={currentServer.serverId}
-            onSelect={() => {}}
-            highlightedPlayerId={highlightedPlayerId}
-            onSelectPlayer={handleSelectPlayerFromMap}
-            followSelected={selectionSource === "list"}
-            resizeKey={resizeTick}
-            isFullscreen={isMapFullscreen}
-            onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
-            onExitFullscreen={() => setIsMapFullscreen(false)}
-            formatServerId={shortenServerId}
-          />
-        </section>
-      </div>
+        </>
+      }
+    >
+      <LiveMap
+        servers={[currentServer]}
+        selectedServerId={currentServer.serverId}
+        onSelect={(serverId) => setSelectedServerId(serverId)}
+        highlightedPlayerId={highlightedPlayerId}
+        onSelectPlayer={handleSelectPlayerFromMap}
+        followSelected={selectionSource === "list"}
+        isFullscreen={isMapFullscreen}
+        onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
+        onExitFullscreen={() => setIsMapFullscreen(false)}
+        formatServerId={shortenServerId}
+        hideToolbar
+      />
       <ServerModerationModal
         isOpen={modServerId !== null}
         onClose={() => setModServerId(null)}
         serverId={modServerId ?? ""}
         serverName={modServerName}
       />
-    </AppShell>
+    </MapShell>
   );
 };
 
 export default ServerDetailPage;
+

@@ -54,7 +54,7 @@ const ServersPage: React.FC = () => {
         setLoading(false);
       }
     };
-    load();
+    void load();
   }, []);
 
   const filteredServers = useMemo(() => {
@@ -77,94 +77,99 @@ const ServersPage: React.FC = () => {
 
   return (
     <AppShell
-      headerProps={{ activeTab: "servers", showLiveDot: true, liveLabel: loading ? "Syncing" : "Live", title: "Our Servers" }}
+      headerProps={{
+        activeTab: "servers",
+        showLiveDot: true,
+        liveLabel: loading ? "Syncing" : "Live",
+        title: "Our Servers",
+      }}
       styles={globalStyles}
     >
-      <div className="servers-search">
-        <input
-          type="text"
-          placeholder="Enter a server name"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <button aria-label="Search">🔍</button>
-      </div>
-
-      {loading && <p className="muted">Loading servers...</p>}
-      {error && <p className="muted">Error: {error}</p>}
-
-      {!loading && !error && filteredServers.length === 0 && (
-        <p className="muted">No servers found.</p>
-      )}
-
-      {!loading && !error && filteredServers.length > 0 && (
-        <div className="servers-grid">
-          {filteredServers.map((server) => {
-            const totalPlayers = server.players?.length || 0;
-            const { busOperatorsCount, transitPoliceCount, passengersCount, choosingCount } =
-              roleCounts(server.players || []);
-            const hasRoles =
-              busOperatorsCount + transitPoliceCount + passengersCount + choosingCount > 0;
-            return (
-              <div
-                key={server.serverId}
-                className="server-card-grid"
-                onClick={() => navigate(`/servers/${server.serverId}`)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    navigate(`/servers/${server.serverId}`);
-                  }
-                }}
-              >
-              <div className="server-card-grid-header">
-                <div>
-                  <p className="muted small">Server</p>
-                  <h3>{shortenServerId(server.serverId)}</h3>
-                </div>
-                <div className="server-card-grid-actions">
-                  {canModerateServers && (
-                    <button
-                      className="view-map"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setModServerId(server.serverId);
-                        setModServerName(shortenServerId(server.serverId));
-                      }}
-                    >
-                      Tools
-                    </button>
-                  )}
-                  <div className="pill">{totalPlayers} players</div>
-                  {getJoinUrl(server) ? (
-                    <a
-                      className="join-button"
-                      href={getJoinUrl(server) ?? "#"}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        Join
-                      </a>
-                    ) : null}
-                  </div>
-                </div>
-                {hasRoles ? (
-                  <div className="role-rows">
-                    <RoleRow label="Bus Operators" count={busOperatorsCount} color="#facc15" />
-                    <RoleRow label="Transit Police" count={transitPoliceCount} color="#00A8FF" />
-                    <RoleRow label="Passengers" count={passengersCount} color="#ffffff" />
-                    <RoleRow label="Choosing" count={choosingCount} color="#9ca3af" />
-                  </div>
-                ) : (
-                  <p className="muted">
-                    None of the players on this server have joined a role yet.
-                  </p>
-                )}
-              </div>
-            );
-          })}
+      <div className="servers-page-glass">
+        <div className="servers-search">
+          <input
+            type="text"
+            placeholder="Enter a server name"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <button aria-label="Search">Search</button>
         </div>
-      )}
+
+        {loading && <p className="muted">Loading servers...</p>}
+        {error && <p className="muted">Error: {error}</p>}
+
+        {!loading && !error && filteredServers.length === 0 && (
+          <p className="muted">No servers found.</p>
+        )}
+
+        {!loading && !error && filteredServers.length > 0 && (
+          <div className="servers-grid">
+            {filteredServers.map((server) => {
+              const totalPlayers = server.players?.length || 0;
+              const { busOperatorsCount, transitPoliceCount, passengersCount, choosingCount } =
+                roleCounts(server.players || []);
+              const hasRoles =
+                busOperatorsCount + transitPoliceCount + passengersCount + choosingCount > 0;
+              return (
+                <div
+                  key={server.serverId}
+                  className="server-card-grid"
+                  onClick={() => navigate(`/servers/${server.serverId}`)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      navigate(`/servers/${server.serverId}`);
+                    }
+                  }}
+                >
+                  <div className="server-card-grid-header">
+                    <div>
+                      <p className="muted small">Server</p>
+                      <h3>{shortenServerId(server.serverId)}</h3>
+                    </div>
+                    <div className="server-card-grid-actions">
+                      {canModerateServers ? (
+                        <button
+                          className="view-map"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModServerId(server.serverId);
+                            setModServerName(shortenServerId(server.serverId));
+                          }}
+                        >
+                          Tools
+                        </button>
+                      ) : null}
+                      <div className="pill">{totalPlayers} players</div>
+                      {getJoinUrl(server) ? (
+                        <a
+                          className="join-button"
+                          href={getJoinUrl(server) ?? "#"}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          Join
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                  {hasRoles ? (
+                    <div className="role-rows">
+                      <RoleRow label="Bus Operators" count={busOperatorsCount} color="#facc15" />
+                      <RoleRow label="Transit Police" count={transitPoliceCount} color="#00A8FF" />
+                      <RoleRow label="Passengers" count={passengersCount} color="#ffffff" />
+                      <RoleRow label="Choosing" count={choosingCount} color="#9ca3af" />
+                    </div>
+                  ) : (
+                    <p className="muted">None of the players on this server have joined a role yet.</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
       <ServerModerationModal
         isOpen={modServerId !== null}
         onClose={() => setModServerId(null)}
@@ -176,18 +181,4 @@ const ServersPage: React.FC = () => {
 };
 
 export default ServersPage;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
