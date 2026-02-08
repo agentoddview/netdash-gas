@@ -4,7 +4,8 @@ const API_BASE =
   import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL ?? "https://api.netransit.net";
 const POLL_INTERVAL_MS = 3000;
 const MAX_POINTS = 5000;
-const MIN_POINT_DISTANCE = 0.5;
+const NORMALIZED_EPSILON = 0.001;
+const MAP_UNITS_EPSILON = 0.5;
 
 type ParsedTrack = {
   points: PlayerTrackPoint[];
@@ -135,14 +136,41 @@ const parseTrackPayload = (payload: unknown): ParsedTrack => {
   return { points, lastTs };
 };
 
-const distanceMapUnits = (a: PlayerTrackPoint, b: PlayerTrackPoint) => {
+const dist2 = (a: PlayerTrackPoint, b: PlayerTrackPoint) => {
   const dx = a.mapX - b.mapX;
   const dy = a.mapY - b.mapY;
-  return Math.hypot(dx, dy);
+  return dx * dx + dy * dy;
 };
 
-const normalizePoints = (input: PlayerTrackPoint[]) => {
-  if (input.length === 0) return EMPTY_POINTS;
+const isNormalized = (points: PlayerTrackPoint[]) => {
+  if (points.length === 0) return false;
+  return points.every(
+    (point) =>
+      point.mapX >= -0.1 &&
+      point.mapX <= 1.1 &&
+      point.mapY >= -0.1 &&
+      point.mapY <= 1.1
+  );
+};
+
+type NormalizeResult = {
+  points: PlayerTrackPoint[];
+  mergedCount: number;
+  dedupedCount: number;
+  epsilon: number;
+  normalized: boolean;
+};
+
+const normalizePoints = (input: PlayerTrackPoint[]): NormalizeResult => {
+  if (input.length === 0) {
+    return {
+      points: EMPTY_POINTS,
+      mergedCount: 0,
+      dedupedCount: 0,
+      epsilon: MAP_UNITS_EPSILON,
+      normalized: false,
+    };
+  }
 
   const byTs = new Map<number, PlayerTrackPoint>();
   for (const point of input) {
@@ -150,22 +178,45 @@ const normalizePoints = (input: PlayerTrackPoint[]) => {
   }
 
   const sorted = Array.from(byTs.values()).sort((a, b) => a.ts - b.ts);
+  const normalized = isNormalized(sorted);
+  const epsilon = normalized ? NORMALIZED_EPSILON : MAP_UNITS_EPSILON;
+  const epsilon2 = epsilon * epsilon;
   const deduped: PlayerTrackPoint[] = [];
   for (const point of sorted) {
     const prev = deduped[deduped.length - 1];
-    if (prev && distanceMapUnits(prev, point) < MIN_POINT_DISTANCE) {
+    if (prev && dist2(prev, point) < epsilon2) {
       continue;
     }
     deduped.push(point);
   }
 
-  return deduped.length > MAX_POINTS ? deduped.slice(deduped.length - MAX_POINTS) : deduped;
+  const points = deduped.length > MAX_POINTS ? deduped.slice(deduped.length - MAX_POINTS) : deduped;
+  return {
+    points,
+    mergedCount: sorted.length,
+    dedupedCount: points.length,
+    epsilon,
+    normalized,
+  };
 };
 
-const mergePoints = (prev: PlayerTrackPoint[], next: PlayerTrackPoint[]) => {
+const mergePoints = (prev: PlayerTrackPoint[], next: PlayerTrackPoint[]): NormalizeResult => {
   if (prev.length === 0) return normalizePoints(next);
-  if (next.length === 0) return prev;
+  if (next.length === 0) return normalizePoints(prev);
   return normalizePoints([...prev, ...next]);
+};
+
+const logDedupeStats = (stats: {
+  fetchedCount: number;
+  mergedCount: number;
+  dedupedCount: number;
+  epsilon: number;
+  normalized: boolean;
+}) => {
+  if (!import.meta.env.DEV) return;
+  console.debug(
+    `[track] fetched=${stats.fetchedCount} merged=${stats.mergedCount} deduped=${stats.dedupedCount} epsilon=${stats.epsilon} normalized=${stats.normalized}`
+  );
 };
 
 export function usePlayerTrack(
@@ -231,9 +282,25 @@ export function usePlayerTrack(
 
         setPoints((prev) => {
           if (since === null) {
-            return normalizePoints(parsed.points);
+            const normalized = normalizePoints(parsed.points);
+            logDedupeStats({
+              fetchedCount: parsed.points.length,
+              mergedCount: normalized.mergedCount,
+              dedupedCount: normalized.dedupedCount,
+              epsilon: normalized.epsilon,
+              normalized: normalized.normalized,
+            });
+            return normalized.points;
           }
-          return mergePoints(prev, parsed.points);
+          const merged = mergePoints(prev, parsed.points);
+          logDedupeStats({
+            fetchedCount: parsed.points.length,
+            mergedCount: merged.mergedCount,
+            dedupedCount: merged.dedupedCount,
+            epsilon: merged.epsilon,
+            normalized: merged.normalized,
+          });
+          return merged.points;
         });
 
         if (parsed.lastTs !== null) {
