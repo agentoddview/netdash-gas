@@ -160,7 +160,7 @@ const MapShell: React.FC<MapShellProps> = ({
         </div>
 
         <div className="drawerHost">
-          <aside className={`drawerPanel ${drawerOpen ? "drawerPanel--open" : ""}`}>
+          <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
             <div className="map-shell-drawer-header">
               <div>
                 <p className="muted small">Sidebar</p>
@@ -179,4 +179,3 @@ const MapShell: React.FC<MapShellProps> = ({
 };
 
 export default MapShell;
-
