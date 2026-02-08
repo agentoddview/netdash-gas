@@ -7,6 +7,7 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
+import { usePlayerTrack, type PlayerTrackFeatureCollection } from "../hooks/usePlayerTrack";
 import { getRoleColor } from "../utils/roleColor";
 
 export type LiveMapPlayer = {
@@ -31,6 +32,7 @@ export type DotSize = "small" | "medium" | "large";
 
 export type LiveMapMaplibreProps = {
   players: LiveMapPlayer[];
+  serverId?: string | null;
   selectedUserId: number | null;
   onSelectUserId: (userId: number | null) => void;
   followSelected?: boolean;
@@ -198,6 +200,7 @@ const buildBaseStyle = (background: string): StyleSpecification => ({
 
 const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   players,
+  serverId = null,
   selectedUserId,
   onSelectUserId,
   followSelected = false,
@@ -238,7 +241,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   } as GeoJSON.FeatureCollection<GeoJSON.Point, PlayerFeatureProperties>);
+  const trackFeatureCollectionRef = useRef<PlayerTrackFeatureCollection>({
+    type: "FeatureCollection",
+    features: [],
+  });
   const extentAspectRef = useRef(1);
+  const { features: mapTrackFeatures } = usePlayerTrack(serverId, selectedUserId);
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
@@ -471,6 +479,50 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       source.setData(featureCollection);
     }
   }, [featureCollection, mapReady, mapRef]);
+
+  const trackFeatureCollection = useMemo<PlayerTrackFeatureCollection>(() => {
+    if (!extent) return { type: "FeatureCollection", features: [] };
+
+    const features = mapTrackFeatures.features
+      .map((feature) => {
+        const worldCoords = feature.geometry.coordinates
+          .map((coord) => {
+            if (!Array.isArray(coord) || coord.length < 2) return null;
+            const mapX = coord[0];
+            const mapY = coord[1];
+            if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
+            return toWorldCoords(mapX, mapY, extent);
+          })
+          .filter((coord): coord is [number, number] => Array.isArray(coord));
+
+        if (worldCoords.length < 2) return null;
+
+        return {
+          type: "Feature",
+          geometry: { type: "LineString", coordinates: worldCoords },
+          properties: {
+            ts: feature.properties.ts,
+            speedMph:
+              typeof feature.properties.speedMph === "number" && Number.isFinite(feature.properties.speedMph)
+                ? feature.properties.speedMph
+                : null,
+          },
+        } as GeoJSON.Feature<GeoJSON.LineString, { speedMph: number | null; ts: number }>;
+      })
+      .filter(Boolean) as GeoJSON.Feature<GeoJSON.LineString, { speedMph: number | null; ts: number }>[];
+
+    return { type: "FeatureCollection", features };
+  }, [extent, mapTrackFeatures]);
+
+  useEffect(() => {
+    trackFeatureCollectionRef.current = trackFeatureCollection;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource("player-track") as GeoJSONSource | undefined;
+    if (source) {
+      source.setData(trackFeatureCollection);
+    }
+  }, [mapReady, mapRef, trackFeatureCollection]);
 
   const updateHoverState = useCallback((next: HoverState | null) => {
     const prev = hoverRef.current;
@@ -763,6 +815,40 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
         });
       });
+
+      map.addSource("player-track", {
+        type: "geojson",
+        data: trackFeatureCollectionRef.current,
+      });
+      map.addLayer({
+        id: "player-track-line",
+        type: "line",
+        source: "player-track",
+        layout: {
+          "line-join": "round",
+          "line-cap": "round",
+        },
+        paint: {
+          "line-width": 3,
+          "line-opacity": 0.85,
+          "line-color": [
+            "interpolate",
+            ["linear"],
+            ["coalesce", ["get", "speedMph"], 0],
+            5,
+            "#ef4444",
+            15,
+            "#fbbf24",
+            30,
+            "#22c55e",
+            45,
+            "#38bdf8",
+            60,
+            "#2563eb",
+          ],
+        },
+      });
+
       map.addSource("players", {
         type: "geojson",
         data: featureCollectionRef.current,

@@ -206,6 +206,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
         <LiveMapMaplibre
           className="map-viewport"
           players={mapPlayers}
+          serverId={currentServer?.serverId ?? null}
           selectedUserId={highlightedPlayerId}
           onSelectUserId={handleSelectUserId}
           followSelected={followSelected}
