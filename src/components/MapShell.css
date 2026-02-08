@@ -1,4 +1,9 @@
 .map-shell {
+  --rail-left: 12px;
+  --rail-top: 12px;
+  --rail-width: 56px;
+  --rail-gap: 12px;
+  --hud-left: calc(var(--rail-left) + var(--rail-width) + var(--rail-gap));
   position: relative;
   width: 100vw;
   height: 100vh;
@@ -9,7 +14,7 @@
 .map-shell-map {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 0;
 }
 
 .map-shell-map .map-wrapper,
@@ -30,9 +35,83 @@
   box-shadow: none;
 }
 
+.overlayLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.leftRail {
+  position: fixed;
+  left: var(--rail-left);
+  top: var(--rail-top);
+  bottom: 12px;
+  width: var(--rail-width);
+  z-index: 40;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 8px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(10, 15, 30, 0.55);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.theme-light .leftRail {
+  background: rgba(245, 248, 255, 0.86);
+  border-color: rgba(17, 24, 39, 0.14);
+}
+
+.leftRail-brand {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--text);
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.leftRail-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.leftRail-menu {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.52);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.leftRail-menu:hover {
+  background: rgba(59, 130, 246, 0.18);
+}
+
+.leftRail-menu--open {
+  transform: rotate(90deg);
+}
+
 .map-shell-top-left,
 .map-shell-top-right {
-  position: absolute;
+  position: fixed;
   z-index: 20;
   pointer-events: none;
   display: flex;
@@ -41,10 +120,10 @@
 
 .map-shell-top-left {
   top: 16px;
-  left: 16px;
+  left: var(--hud-left);
   flex-direction: column;
   align-items: flex-start;
-  max-width: min(78vw, 720px);
+  max-width: min(76vw, 760px);
 }
 
 .map-shell-top-right {
@@ -54,7 +133,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: flex-start;
-  max-width: min(74vw, 900px);
+  max-width: min(72vw, 900px);
 }
 
 .map-shell-card {
@@ -142,75 +221,42 @@
   line-height: 1.2;
 }
 
-.map-shell-drawer-toggle {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
+.drawerHost {
+  position: fixed;
+  inset: 0;
   z-index: 30;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(10, 15, 30, 0.58);
-  color: var(--text);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
 }
 
-.theme-light .map-shell-drawer-toggle {
-  background: rgba(255, 255, 255, 0.85);
+.drawerPanel {
+  position: fixed;
+  top: 12px;
+  bottom: 12px;
+  left: var(--hud-left);
+  width: min(420px, calc(100vw - var(--hud-left) - 12px));
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  transform: translateX(-110%);
+  opacity: 0;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 160ms ease-out;
+  background: linear-gradient(180deg, rgba(10, 15, 30, 0.35), rgba(10, 15, 30, 0.42));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.theme-light .drawerPanel {
+  background: linear-gradient(180deg, rgba(245, 248, 255, 0.72), rgba(245, 248, 255, 0.82));
   border-color: rgba(17, 24, 39, 0.12);
 }
 
-.map-shell-drawer-toggle--open {
-  left: 408px;
-}
-
-.map-shell-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 24;
-  border: none;
-  background: rgba(2, 6, 23, 0);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-}
-
-.map-shell-backdrop--open {
-  opacity: 1;
-  pointer-events: auto;
-  background: rgba(2, 6, 23, 0.32);
-}
-
-.map-shell-drawer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 25;
-  width: min(420px, 88vw);
-  height: 100%;
-  transform: translateX(-100%);
-  transition: transform 0.24s ease;
-  background: rgba(10, 15, 30, 0.68);
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  display: flex;
-  flex-direction: column;
-}
-
-.theme-light .map-shell-drawer {
-  background: rgba(245, 248, 255, 0.86);
-  border-right-color: rgba(17, 24, 39, 0.1);
-}
-
-.map-shell-drawer--open {
+.drawerPanel--open {
   transform: translateX(0);
+  opacity: 1;
 }
 
 .map-shell-drawer-header {
@@ -249,12 +295,6 @@
   padding-right: 0;
 }
 
-.map-shell .server-card,
-.map-shell .player-row {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(148, 163, 184, 0.3);
-}
-
 .map-shell .player-list--scroll {
   max-height: none;
   overflow: visible;
@@ -277,6 +317,10 @@
 
 .map-shell .map-settings select {
   background: rgba(2, 6, 23, 0.78);
+}
+
+.map-shell .account-dropdown {
+  z-index: 60;
 }
 
 .servers-page-glass .servers-search {
@@ -306,7 +350,7 @@
 
 @media (max-width: 860px) {
   .map-shell-top-left {
-    max-width: calc(100vw - 30px);
+    max-width: calc(100vw - var(--hud-left) - 12px);
   }
 
   .map-shell-top-right {
@@ -316,8 +360,8 @@
     max-width: calc(100vw - 24px);
   }
 
-  .map-shell-drawer-toggle--open {
-    left: min(362px, calc(88vw - 50px));
+  .drawerPanel {
+    width: min(380px, calc(100vw - var(--hud-left) - 8px));
   }
 }
 

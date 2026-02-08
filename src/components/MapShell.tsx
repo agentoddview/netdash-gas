@@ -60,115 +60,120 @@ const MapShell: React.FC<MapShellProps> = ({
       {styles ? <style>{styles}</style> : null}
       <div className="map-shell-map">{children}</div>
 
-      <div className="map-shell-top-left">
-        <div className="map-shell-card map-shell-brand-card">
-          <p className="eyebrow">{eyebrow}</p>
-          <h1 className="map-shell-title">{title}</h1>
-          <div className="top-nav">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                className={`nav-link ${activeTab === tab.id ? "nav-link--active" : ""}`}
-                onClick={() => navigate(tab.path)}
-              >
-                {tab.label}
-              </button>
-            ))}
+      <div className="overlayLayer">
+        <aside className="leftRail">
+          <div className="leftRail-brand" aria-hidden="true">
+            N
           </div>
-        </div>
-        {controls ? <div className="map-shell-card map-shell-controls-card">{controls}</div> : null}
-      </div>
-
-      <div className="map-shell-top-right">
-        {stats}
-        <div className="map-shell-card map-shell-account-row">
-          {showLiveDot ? (
-            <div className="status-chip">
-              <span className="dot" />
-              {liveLabel}
-            </div>
-          ) : null}
-          <div className="account-menu">
+          <div className="leftRail-main">
             <button
-              className="account-trigger"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-haspopup="true"
-              aria-expanded={menuOpen}
+              className={`leftRail-menu ${drawerOpen ? "leftRail-menu--open" : ""}`}
+              onClick={onToggleDrawer}
+              title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
+              aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
             >
-              {avatarSrc ? (
-                <img src={avatarSrc} alt={`${user?.username} avatar`} className="account-avatar" />
-              ) : (
-                <div className="avatar-fallback">{avatarFallback}</div>
-              )}
-              <span className="account-name">{user?.username}</span>
+              {drawerOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
-            {menuOpen ? (
-              <div className="account-dropdown">
-                <button className="account-item" onClick={toggleTheme}>
-                  {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          </div>
+        </aside>
+
+        <div className="map-shell-top-left">
+          <div className="map-shell-card map-shell-brand-card">
+            <p className="eyebrow">{eyebrow}</p>
+            <h1 className="map-shell-title">{title}</h1>
+            <div className="top-nav">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  className={`nav-link ${activeTab === tab.id ? "nav-link--active" : ""}`}
+                  onClick={() => navigate(tab.path)}
+                >
+                  {tab.label}
                 </button>
-                {(user?.permissions.administration ?? 0) >= 6 ? (
+              ))}
+            </div>
+          </div>
+          {controls ? <div className="map-shell-card map-shell-controls-card">{controls}</div> : null}
+        </div>
+
+        <div className="map-shell-top-right">
+          {stats}
+          <div className="map-shell-card map-shell-account-row">
+            {showLiveDot ? (
+              <div className="status-chip">
+                <span className="dot" />
+                {liveLabel}
+              </div>
+            ) : null}
+            <div className="account-menu">
+              <button
+                className="account-trigger"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-haspopup="true"
+                aria-expanded={menuOpen}
+              >
+                {avatarSrc ? (
+                  <img src={avatarSrc} alt={`${user?.username} avatar`} className="account-avatar" />
+                ) : (
+                  <div className="avatar-fallback">{avatarFallback}</div>
+                )}
+                <span className="account-name">{user?.username}</span>
+              </button>
+              {menuOpen ? (
+                <div className="account-dropdown">
+                  <button className="account-item" onClick={toggleTheme}>
+                    {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                  </button>
+                  {(user?.permissions.administration ?? 0) >= 6 ? (
+                    <button
+                      className="account-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigate("/admin/users");
+                      }}
+                    >
+                      Account Admin
+                    </button>
+                  ) : null}
                   <button
                     className="account-item"
                     onClick={() => {
                       setMenuOpen(false);
-                      navigate("/admin/users");
+                      navigate("/settings");
                     }}
                   >
-                    Account Admin
+                    Settings
                   </button>
-                ) : null}
-                <button
-                  className="account-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/settings");
-                  }}
-                >
-                  Settings
-                </button>
-                <button
-                  className="account-item"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void logout();
-                  }}
-                >
-                  Log out
-                </button>
-              </div>
-            ) : null}
+                  <button
+                    className="account-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void logout();
+                    }}
+                  >
+                    Log out
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
+        </div>
+
+        <div className="drawerHost">
+          <aside className={`drawerPanel ${drawerOpen ? "drawerPanel--open" : ""}`}>
+            <div className="map-shell-drawer-header">
+              <div>
+                <p className="muted small">Sidebar</p>
+                <h2>{drawerTitle}</h2>
+              </div>
+              <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="map-shell-drawer-body">{drawerContent}</div>
+          </aside>
         </div>
       </div>
-
-      <button
-        className={`map-shell-drawer-toggle ${drawerOpen ? "map-shell-drawer-toggle--open" : ""}`}
-        onClick={onToggleDrawer}
-        title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-        aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-      >
-        <Menu size={18} />
-      </button>
-
-      <button
-        className={`map-shell-backdrop ${drawerOpen ? "map-shell-backdrop--open" : ""}`}
-        aria-label="Close sidebar"
-        onClick={onCloseDrawer}
-      />
-
-      <aside className={`map-shell-drawer ${drawerOpen ? "map-shell-drawer--open" : ""}`}>
-        <div className="map-shell-drawer-header">
-          <div>
-            <p className="muted small">Sidebar</p>
-            <h2>{drawerTitle}</h2>
-          </div>
-          <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
-            <X size={16} />
-          </button>
-        </div>
-        <div className="map-shell-drawer-body">{drawerContent}</div>
-      </aside>
     </div>
   );
 };
