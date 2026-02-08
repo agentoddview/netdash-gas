@@ -56,6 +56,13 @@
   pointer-events: none;
 }
 
+.map-only-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .map-only-pill {
   display: flex;
   align-items: center;
