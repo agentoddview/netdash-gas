@@ -7,7 +7,8 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
-import { usePlayerTrack, type PlayerTrackFeatureCollection } from "../hooks/usePlayerTrack";
+import { usePlayerTrack, type PlayerTrackPoint } from "../hooks/usePlayerTrack";
+import { mapXYToLngLat, type MapExtent } from "./coords";
 import { getRoleColor } from "../utils/roleColor";
 
 export type LiveMapPlayer = {
@@ -55,6 +56,16 @@ type PlayerFeatureProperties = {
   color: string;
 };
 
+type PlayerTrackFeatureProperties = {
+  speedMph: number | null;
+  ts: number;
+};
+
+type PlayerTrackFeatureCollection = GeoJSON.FeatureCollection<
+  GeoJSON.LineString,
+  PlayerTrackFeatureProperties
+>;
+
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 const withBase = (path: string) => `${BASE_URL.replace(/\/?$/, "/")}${path.replace(/^\//, "")}`;
 const MAP_IMAGE_URL = withBase("map/generated/base_low.png");
@@ -66,12 +77,7 @@ const DEG2RAD = Math.PI / 180;
 const MIN_READY_SIZE = 300;
 const ENSURE_FIT_TIMEOUT_MS = 2000;
 
-type Extent = {
-  minLng: number;
-  maxLng: number;
-  minLat: number;
-  maxLat: number;
-};
+type Extent = MapExtent;
 
 type ExtentInfo = {
   extent: Extent;
@@ -80,10 +86,8 @@ type ExtentInfo = {
 
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
-const clamp01 = (value: number) => {
-  if (Number.isNaN(value)) return 0;
-  return Math.min(1, Math.max(0, value));
-};
+const MAX_TRACK_SEGMENTS = 3000;
+const ZERO_SEGMENT_THRESHOLD = 1e-6;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -175,17 +179,6 @@ const getImageCoords = (extent: Extent): [[number, number], [number, number], [n
   [extent.minLng, extent.minLat],
 ];
 
-const toWorldCoords = (mapX: number, mapY: number, extent: Extent) => {
-  const mx = clamp01(mapX);
-  const my = clamp01(mapY);
-  const lng = extent.minLng + mx * (extent.maxLng - extent.minLng);
-  const yMin = mercatorYFromLat(extent.minLat);
-  const yMax = mercatorYFromLat(extent.maxLat);
-  const y = yMax - my * (yMax - yMin);
-  const lat = latFromMercatorY(y);
-  return [lng, lat] as [number, number];
-};
-
 const buildBaseStyle = (background: string): StyleSpecification => ({
   version: 8,
   sources: {},
@@ -246,7 +239,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     features: [],
   });
   const extentAspectRef = useRef(1);
-  const { features: mapTrackFeatures } = usePlayerTrack(serverId, selectedUserId);
+  const { points: mapTrackPoints } = usePlayerTrack(serverId, selectedUserId);
+  const [rawTrackPoints, setRawTrackPoints] = useState<PlayerTrackPoint[]>([]);
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
@@ -430,6 +424,16 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     onSelectUserIdRef.current = onSelectUserId;
   }, [onSelectUserId]);
 
+  useEffect(() => {
+    if (!serverId || selectedUserId === null) {
+      setRawTrackPoints([]);
+    }
+  }, [selectedUserId, serverId]);
+
+  useEffect(() => {
+    setRawTrackPoints(mapTrackPoints);
+  }, [mapTrackPoints]);
+
   const playerById = useMemo(() => {
     const next = new Map<number, LiveMapPlayer>();
     players.forEach((player) => {
@@ -455,7 +459,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         const mapY = player.position?.mapY;
         if (typeof mapX !== "number" || typeof mapY !== "number") return null;
         if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-        const [lng, lat] = toWorldCoords(mapX, mapY, extent);
+        const [lng, lat] = mapXYToLngLat(mapX, mapY, extent);
         const isPassenger = player.role === "Passenger" || player.team === "Passenger";
         const color = isPassenger
           ? "#ffffff"
@@ -481,48 +485,61 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [featureCollection, mapReady, mapRef]);
 
   const trackFeatureCollection = useMemo<PlayerTrackFeatureCollection>(() => {
-    if (!extent) return { type: "FeatureCollection", features: [] };
+    if (!extent || rawTrackPoints.length < 2) {
+      return { type: "FeatureCollection", features: [] };
+    }
 
-    const features = mapTrackFeatures.features
-      .map((feature) => {
-        const worldCoords = feature.geometry.coordinates
-          .map((coord) => {
-            if (!Array.isArray(coord) || coord.length < 2) return null;
-            const mapX = coord[0];
-            const mapY = coord[1];
-            if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-            return toWorldCoords(mapX, mapY, extent);
-          })
-          .filter((coord): coord is [number, number] => Array.isArray(coord));
+    const segments: GeoJSON.Feature<GeoJSON.LineString, PlayerTrackFeatureProperties>[] = [];
+    for (let i = 1; i < rawTrackPoints.length; i += 1) {
+      const start = rawTrackPoints[i - 1];
+      const end = rawTrackPoints[i];
+      const dx = end.mapX - start.mapX;
+      const dy = end.mapY - start.mapY;
+      if (Math.hypot(dx, dy) <= ZERO_SEGMENT_THRESHOLD) continue;
 
-        if (worldCoords.length < 2) return null;
+      const startLngLat = mapXYToLngLat(start.mapX, start.mapY, extent);
+      const endLngLat = mapXYToLngLat(end.mapX, end.mapY, extent);
+      if (
+        Math.abs(startLngLat[0] - endLngLat[0]) <= ZERO_SEGMENT_THRESHOLD &&
+        Math.abs(startLngLat[1] - endLngLat[1]) <= ZERO_SEGMENT_THRESHOLD
+      ) {
+        continue;
+      }
 
-        return {
-          type: "Feature",
-          geometry: { type: "LineString", coordinates: worldCoords },
-          properties: {
-            ts: feature.properties.ts,
-            speedMph:
-              typeof feature.properties.speedMph === "number" && Number.isFinite(feature.properties.speedMph)
-                ? feature.properties.speedMph
+      segments.push({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [startLngLat, endLngLat],
+        },
+        properties: {
+          ts: end.ts,
+          speedMph:
+            typeof end.speedMph === "number"
+              ? end.speedMph
+              : typeof start.speedMph === "number"
+                ? start.speedMph
                 : null,
-          },
-        } as GeoJSON.Feature<GeoJSON.LineString, { speedMph: number | null; ts: number }>;
-      })
-      .filter(Boolean) as GeoJSON.Feature<GeoJSON.LineString, { speedMph: number | null; ts: number }>[];
+        },
+      });
+    }
 
-    return { type: "FeatureCollection", features };
-  }, [extent, mapTrackFeatures]);
+    const cappedSegments =
+      segments.length > MAX_TRACK_SEGMENTS
+        ? segments.slice(segments.length - MAX_TRACK_SEGMENTS)
+        : segments;
+    return { type: "FeatureCollection", features: cappedSegments };
+  }, [extent, rawTrackPoints]);
 
   useEffect(() => {
     trackFeatureCollectionRef.current = trackFeatureCollection;
     const map = mapRef.current;
-    if (!map || !mapReady) return;
+    if (!map || !mapReady || !extent) return;
     const source = map.getSource("player-track") as GeoJSONSource | undefined;
     if (source) {
       source.setData(trackFeatureCollection);
     }
-  }, [mapReady, mapRef, trackFeatureCollection]);
+  }, [mapReady, mapRef, trackFeatureCollection, extent]);
 
   const updateHoverState = useCallback((next: HoverState | null) => {
     const prev = hoverRef.current;
@@ -551,7 +568,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const mapY = player?.position?.mapY;
     if (typeof mapX !== "number" || typeof mapY !== "number") return null;
     if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-    return toWorldCoords(mapX, mapY, extent);
+    return mapXYToLngLat(mapX, mapY, extent);
   }, [extent]);
 
   useEffect(() => {
@@ -829,22 +846,37 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           "line-cap": "round",
         },
         paint: {
-          "line-width": 3,
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            10,
+            2,
+            14,
+            4,
+            17,
+            7,
+          ],
+          "line-blur": 0.6,
           "line-opacity": 0.85,
           "line-color": [
             "interpolate",
             ["linear"],
             ["coalesce", ["get", "speedMph"], 0],
-            5,
+            0,
             "#ef4444",
-            15,
-            "#fbbf24",
+            5,
+            "#f97316",
+            12,
+            "#fb923c",
+            20,
+            "#fde047",
             30,
-            "#22c55e",
-            45,
-            "#38bdf8",
-            60,
-            "#2563eb",
+            "#4ade80",
+            40,
+            "#22d3ee",
+            55,
+            "#3b82f6",
           ],
         },
       });
