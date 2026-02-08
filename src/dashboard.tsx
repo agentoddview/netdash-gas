@@ -589,6 +589,7 @@ const DashboardPage: React.FC = () => {
                                 vehicleId={player.vehicle ?? null}
                                 speedMph={speedSource}
                                 routeCode={player.routeCode ?? null}
+                                currentStopCode={player.currentStopCode ?? null}
                                 serviceName={
                                   player.freedriveEnabled ? "Freedrive" : null
                                 }

@@ -6,6 +6,7 @@ export interface PlayerStatsProps {
   vehicleId?: string | number | null;
   speedMph?: number | null;
   routeCode?: string | number | null;
+  currentStopCode?: string | null;
   serviceName?: string | null;
 }
 
@@ -32,24 +33,29 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
   vehicleId,
   speedMph,
   routeCode,
+  currentStopCode,
   serviceName,
 }) => {
-  const stats: { label: string; value: string }[] = [];
+  const stats: { label: string; value: string; title?: string }[] = [];
 
   if (vehicleId !== null && vehicleId !== undefined && vehicleId !== "") {
     stats.push({ label: "Vehicle", value: String(vehicleId) });
   }
 
   const speedVal = formatNumber(speedMph);
-  stats.push({ label: "Speed", value: speedVal !== null ? `${Math.round(speedVal)} mph` : "—" });
+  stats.push({ label: "Speed", value: speedVal !== null ? `${Math.round(speedVal)} mph` : "N/A" });
 
   const routeValue =
     routeCode === null || routeCode === undefined || routeCode === "" || routeCode === 0
-      ? "—"
+      ? "N/A"
       : String(routeCode);
   stats.push({ label: "Route", value: routeValue });
 
-
+  const stopValue =
+    typeof currentStopCode === "string" && currentStopCode.trim().length > 0
+      ? currentStopCode.trim()
+      : "N/A";
+  stats.push({ label: "Stop", value: stopValue, title: stopValue });
 
   const milesVal = formatMiles(miles);
   stats.push({ label: "Miles", value: milesVal ?? "0" });
@@ -77,14 +83,26 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
               style={{
                 display: "flex",
                 flexDirection: "column",
-                alignItems: "flex-start",
+                alignItems: "stretch",
                 gap: "2px",
               }}
             >
               <span className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.02em" }}>
                 {stat.label}
               </span>
-              <span style={{ fontWeight: 600, fontSize: "12px" }}>{stat.value}</span>
+              <span
+                title={stat.title ?? stat.value}
+                style={{
+                  fontWeight: 600,
+                  fontSize: "12px",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  width: "100%",
+                }}
+              >
+                {stat.value}
+              </span>
             </div>
           ))}
         </div>
@@ -99,3 +117,4 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
 };
 
 export default PlayerStats;
+
