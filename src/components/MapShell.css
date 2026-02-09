@@ -2,12 +2,14 @@
   --pad: 12px;
   --gap: 12px;
   --rail-w: 56px;
-  --hud-w: 360px;
-  --hud-h: 156px;
-  --hud-pad: 14px;
+  --hud-w: 420px;
+  --hud-h: 176px;
+  --hud-pad: 18px;
+  --server-select-w: 340px;
+  --server-select-h: 86px;
   --drawer-w: 420px;
   --hud-left: calc(var(--pad) + var(--rail-w) + var(--gap));
-  --hud-max-w: min(var(--hud-w), calc(100vw - 2 * var(--pad) - var(--rail-w) - var(--gap)));
+  --server-select-left: calc(var(--hud-left) + var(--hud-w) + var(--gap));
   --drawer-left: var(--hud-left);
   --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap));
   --drawer-max-w: min(var(--drawer-w), calc(100vw - var(--drawer-left) - var(--pad)));
@@ -103,8 +105,7 @@
   position: fixed;
   top: var(--pad);
   left: var(--hud-left);
-  width: var(--hud-max-w);
-  max-width: var(--hud-max-w);
+  width: var(--hud-w);
   z-index: 50;
   pointer-events: none;
 }
@@ -113,9 +114,9 @@
   width: 100%;
   height: var(--hud-h);
   padding: var(--hud-pad);
-  display: grid;
-  grid-template-rows: auto auto 1fr;
-  gap: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   pointer-events: auto;
 }
 
@@ -134,7 +135,7 @@
 }
 
 .hudTopLeft-head .eyebrow {
-  margin: 0 0 5px 0;
+  margin: 0 0 6px 0;
   font-size: 12px;
   letter-spacing: 0.11em;
   opacity: 0.75;
@@ -142,7 +143,7 @@
 
 .hudTopLeft-title {
   margin: 0;
-  font-size: clamp(24px, 2.6vw, 30px);
+  font-size: 32px;
   line-height: 1.08;
   font-weight: 700;
 }
@@ -152,24 +153,31 @@
   gap: 6px;
   margin: 0;
   flex-wrap: nowrap;
+  margin-top: auto;
 }
 
 .hudTopLeft-tabs .nav-link {
-  padding: 6px 10px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.hudTopLeft-selectRow {
-  min-height: 44px;
+.map-shell-server-select {
+  position: fixed;
+  top: var(--pad);
+  left: var(--server-select-left);
+  width: var(--server-select-w);
+  min-height: var(--server-select-h);
+  z-index: 50;
+  pointer-events: auto;
+  padding: 14px;
   display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
-.hudTopLeft-label {
+.map-shell-server-select span {
   font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -177,14 +185,14 @@
   opacity: 0.85;
 }
 
-.hudTopLeft-selectControl {
+.map-shell-server-select-control {
   min-width: 0;
 }
 
-.hudTopLeft-selectControl select {
+.map-shell-server-select-control select {
   width: 100%;
   min-width: 0;
-  height: 36px;
+  height: 38px;
   padding: 0 10px;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.45);
@@ -196,17 +204,12 @@
   overflow: hidden;
 }
 
-.hudTopLeft-selectControl select option {
+.map-shell-server-select-control select option {
   color: #0b0f1e;
 }
 
-.theme-light .hudTopLeft-selectControl select {
+.theme-light .map-shell-server-select-control select {
   background: rgba(255, 255, 255, 0.9);
-}
-
-.hudTopLeft-selectPlaceholder {
-  width: 100%;
-  height: 36px;
 }
 
 .topRightHud {
@@ -218,7 +221,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - var(--pad) - var(--hud-left) - var(--hud-max-w) - 20px);
+  max-width: calc(100vw - var(--pad) - var(--server-select-left) - var(--server-select-w) - 20px);
 }
 
 .topRightStatCard {
@@ -275,8 +278,8 @@
   top: var(--drawer-top);
   left: var(--drawer-left);
   width: var(--drawer-max-w);
-  height: calc(100vh - (var(--pad) + var(--hud-h) + var(--gap) + var(--pad)));
-  max-height: calc(100vh - (var(--pad) + var(--hud-h) + var(--gap) + var(--pad)));
+  height: calc(100vh - var(--drawer-top) - var(--pad));
+  max-height: calc(100vh - var(--drawer-top) - var(--pad));
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -475,11 +478,17 @@
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .map-shell {
-    --hud-w: 320px;
-    --hud-h: 156px;
-    --drawer-w: 360px;
+    --hud-w: calc(100vw - var(--hud-left) - var(--pad));
+    --server-select-w: calc(100vw - var(--hud-left) - var(--pad));
+    --drawer-w: calc(100vw - var(--drawer-left) - var(--pad));
+    --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--server-select-h) + var(--gap));
+  }
+
+  .map-shell-server-select {
+    left: var(--hud-left);
+    top: calc(var(--pad) + var(--hud-h) + var(--gap));
   }
 
   .topRightHud {

@@ -7,8 +7,6 @@ type MapHudTopLeftProps = {
   activeTab: ActiveTab;
   title?: string;
   eyebrow?: string;
-  serverSelect?: React.ReactNode;
-  showServerSelect?: boolean;
 };
 
 const tabs: Array<{ id: ActiveTab; label: string; path: string }> = [
@@ -22,8 +20,6 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
   activeTab,
   title = "Operations Pulse",
   eyebrow = "Network Dashboard",
-  serverSelect,
-  showServerSelect = true,
 }) => {
   const navigate = useNavigate();
 
@@ -44,15 +40,8 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
           </button>
         ))}
       </div>
-      <div className="hudTopLeft-selectRow">
-        <span className="hudTopLeft-label">Server</span>
-        <div className="hudTopLeft-selectControl">
-          {showServerSelect ? serverSelect : <div className="hudTopLeft-selectPlaceholder" aria-hidden="true" />}
-        </div>
-      </div>
     </div>
   );
 };
 
 export default MapHudTopLeft;
-

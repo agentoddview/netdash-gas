@@ -73,14 +73,17 @@ const MapShell: React.FC<MapShellProps> = ({
         </aside>
 
         <div className="map-shell-top-left">
-          <MapHudTopLeft
-            activeTab={activeTab}
-            title={title}
-            eyebrow={eyebrow}
-            serverSelect={serverSelect}
-            showServerSelect={showServerSelect}
-          />
+          <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
         </div>
+
+        {showServerSelect && serverSelect ? (
+          <div className="map-shell-server-select map-shell-card">
+            <span>Server</span>
+            <div className="map-shell-server-select-control">
+              {serverSelect}
+            </div>
+          </div>
+        ) : null}
 
         <div className="topRightHud">
           <div className="map-shell-card topRightStatCard">
@@ -176,4 +179,3 @@ const MapShell: React.FC<MapShellProps> = ({
 };
 
 export default MapShell;
-
