@@ -350,44 +350,24 @@ const DashboardPage: React.FC = () => {
       drawerOpen={drawerOpen}
       onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
       onCloseDrawer={() => setDrawerOpen(false)}
-      controls={
-        <>
-          <label htmlFor="map-shell-main-server">Server</label>
-          <select
-            id="map-shell-main-server"
-            value={currentServerId}
-            onChange={(event) => handleSelectServer(event.target.value)}
-          >
-            {servers.map((server) => (
-              <option key={server.serverId} value={server.serverId}>
-                {shortenServerId(server.serverId)}
-              </option>
-            ))}
-          </select>
-        </>
+      serverSelect={
+        <select
+          id="map-shell-main-server"
+          value={currentServerId}
+          onChange={(event) => handleSelectServer(event.target.value)}
+        >
+          {servers.map((server) => (
+            <option key={server.serverId} value={server.serverId}>
+              {shortenServerId(server.serverId)}
+            </option>
+          ))}
+        </select>
       }
-      stats={
-        <div className="map-shell-stat-row">
-          <div className="map-shell-card map-shell-stat">
-            <p className="muted small">Players Online</p>
-            <p className="map-shell-stat-value">{summary?.onlineTotal ?? 0}</p>
-          </div>
-          <div className="map-shell-card map-shell-stat">
-            <p className="muted small">Servers Online</p>
-            <p className="map-shell-stat-value">{summary?.serversOnline ?? 0}</p>
-          </div>
-          <div className="map-shell-card map-shell-stat">
-            <p className="muted small">Last Updated</p>
-            <p className="map-shell-stat-value">{formatDate(summary?.lastUpdated)}</p>
-          </div>
-          {error ? (
-            <div className="map-shell-card map-shell-stat">
-              <p className="muted small">Error</p>
-              <p className="map-shell-stat-value">{error}</p>
-            </div>
-          ) : null}
-        </div>
-      }
+      topRightStats={{
+        playersOnline: summary?.onlineTotal ?? 0,
+        serversOnline: summary?.serversOnline ?? 0,
+        lastUpdated: error ? "Error" : formatDate(summary?.lastUpdated),
+      }}
       drawerContent={
         <div className="server-grid">
           {loading ? <p className="muted">Loading servers...</p> : null}
@@ -465,6 +445,7 @@ const DashboardPage: React.FC = () => {
         onExitFullscreen={() => setIsMapFullscreen(false)}
         formatServerId={shortenServerId}
         hideToolbar
+        controlsTopOffset={80}
       />
       <ServerModerationModal
         isOpen={modServerId !== null}

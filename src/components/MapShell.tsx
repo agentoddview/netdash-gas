@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
+import MapHudTopLeft from "./MapHudTopLeft";
 import "./MapShell.css";
 
 type ActiveTab = "main" | "servers" | "players" | "statistics";
@@ -14,8 +15,13 @@ type MapShellProps = {
   showLiveDot?: boolean;
   liveLabel?: string;
   styles?: string;
-  controls?: React.ReactNode;
-  stats?: React.ReactNode;
+  serverSelect?: React.ReactNode;
+  showServerSelect?: boolean;
+  topRightStats: {
+    playersOnline: number | string;
+    serversOnline: number | string;
+    lastUpdated: string;
+  };
   drawerTitle?: string;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
@@ -24,13 +30,6 @@ type MapShellProps = {
   children: React.ReactNode;
 };
 
-const tabs: Array<{ id: ActiveTab; label: string; path: string }> = [
-  { id: "main", label: "Main", path: "/" },
-  { id: "servers", label: "Servers", path: "/servers" },
-  { id: "players", label: "Players", path: "/players" },
-  { id: "statistics", label: "Statistics", path: "/statistics" },
-];
-
 const MapShell: React.FC<MapShellProps> = ({
   activeTab,
   title = "Operations Pulse",
@@ -38,8 +37,9 @@ const MapShell: React.FC<MapShellProps> = ({
   showLiveDot = true,
   liveLabel = "Live",
   styles,
-  controls,
-  stats,
+  serverSelect,
+  showServerSelect = true,
+  topRightStats,
   drawerTitle = "Servers & Players",
   drawerOpen,
   onToggleDrawer,
@@ -62,43 +62,40 @@ const MapShell: React.FC<MapShellProps> = ({
 
       <div className="overlayLayer">
         <aside className="leftRail">
-          <div className="leftRail-brand" aria-hidden="true">
-            N
-          </div>
-          <div className="leftRail-main">
-            <button
-              className={`leftRail-menu ${drawerOpen ? "leftRail-menu--open" : ""}`}
-              onClick={onToggleDrawer}
-              title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-              aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-            >
-              {drawerOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
-          </div>
+          <button
+            className={`leftRail-menu ${drawerOpen ? "leftRail-menu--open" : ""}`}
+            onClick={onToggleDrawer}
+            title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
+            aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
+          >
+            {drawerOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
         </aside>
 
         <div className="map-shell-top-left">
-          <div className="map-shell-card map-shell-brand-card">
-            <p className="eyebrow">{eyebrow}</p>
-            <h1 className="map-shell-title">{title}</h1>
-            <div className="top-nav">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  className={`nav-link ${activeTab === tab.id ? "nav-link--active" : ""}`}
-                  onClick={() => navigate(tab.path)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {controls ? <div className="map-shell-card map-shell-controls-card">{controls}</div> : null}
+          <MapHudTopLeft
+            activeTab={activeTab}
+            title={title}
+            eyebrow={eyebrow}
+            serverSelect={serverSelect}
+            showServerSelect={showServerSelect}
+          />
         </div>
 
-        <div className="map-shell-top-right">
-          {stats}
-          <div className="map-shell-card map-shell-account-row">
+        <div className="topRightHud">
+          <div className="map-shell-card topRightStatCard">
+            <p className="muted small">Players Online</p>
+            <p className="topRightStatValue">{topRightStats.playersOnline}</p>
+          </div>
+          <div className="map-shell-card topRightStatCard">
+            <p className="muted small">Servers Online</p>
+            <p className="topRightStatValue">{topRightStats.serversOnline}</p>
+          </div>
+          <div className="map-shell-card topRightStatCard">
+            <p className="muted small">Last Updated</p>
+            <p className="topRightStatValue">{topRightStats.lastUpdated}</p>
+          </div>
+          <div className="map-shell-card topRightChipRow">
             {showLiveDot ? (
               <div className="status-chip">
                 <span className="dot" />
@@ -179,3 +176,4 @@ const MapShell: React.FC<MapShellProps> = ({
 };
 
 export default MapShell;
+

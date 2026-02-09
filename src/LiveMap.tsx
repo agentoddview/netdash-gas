@@ -21,6 +21,7 @@ export type LiveMapProps = {
   followSelected?: boolean;
   resizeKey?: number;
   hideToolbar?: boolean;
+  controlsTopOffset?: number;
 };
 
 const DOT_SIZE_KEY = "net-dashboard.dotSize";
@@ -52,6 +53,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   followSelected = false,
   resizeKey,
   hideToolbar = false,
+  controlsTopOffset = 0,
 }) => {
   const [dotSize, setDotSize] = useState<DotSize>("medium");
   const [showSettings, setShowSettings] = useState(false);
@@ -222,7 +224,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
             <div className="muted small map-empty">No player coordinates for this server.</div>
           )}
         </div>
-        <div className="map-overlay-ui">
+        <div className="map-overlay-ui" style={{ top: `${12 + Math.max(0, controlsTopOffset)}px` }}>
           <div className="map-controls">
             <button onClick={handleZoomIn} title="Zoom in">
               <Plus size={16} />

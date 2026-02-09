@@ -11,11 +11,18 @@ import ServerModerationModal from "./components/ServerModerationModal";
 
 const API_BASE = import.meta.env.VITE_API_URL;
 
+type SummaryResponse = {
+  onlineTotal: number;
+  serversOnline: number;
+  lastUpdated: string | null;
+};
+
 const ServerDetailPage: React.FC = () => {
   const { serverId: routeServerId } = useParams<{ serverId: string }>();
   const navigate = useNavigate();
   const { logout, user } = useAuth();
   const [playersState, setPlayersState] = useState<GameState | null>(null);
+  const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedServerId, setSelectedServerId] = useState<string | null>(routeServerId ?? null);
@@ -85,12 +92,13 @@ const ServerDetailPage: React.FC = () => {
           throw new Error("Failed to load dashboard data");
         }
 
-        const [, playersData] = (await Promise.all([summaryRes.json(), playersRes.json()])) as [
-          GameState["lastUpdated"],
+        const [summaryData, playersData] = (await Promise.all([summaryRes.json(), playersRes.json()])) as [
+          SummaryResponse,
           GameState
         ];
 
         if (cancelled) return;
+        setSummary(summaryData);
         setPlayersState(playersData);
         setSelectedServerId((prev) => routeServerId ?? prev ?? playersData?.servers?.[0]?.serverId ?? null);
       } catch (err) {
@@ -131,6 +139,19 @@ const ServerDetailPage: React.FC = () => {
 
   const playersWithServer: Player[] = currentServer?.players || [];
   const { avatarUrl } = useAvatarMap(playersWithServer);
+  const formatDate = (iso?: string | null) => {
+    if (!iso) return "—";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "—";
+    return new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    }).format(date);
+  };
 
   if (loading) {
     return (
@@ -177,39 +198,29 @@ const ServerDetailPage: React.FC = () => {
       drawerOpen={drawerOpen}
       onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
       onCloseDrawer={() => setDrawerOpen(false)}
-      controls={
-        <>
-          <label htmlFor="map-shell-server-detail">Server</label>
-          <select
-            id="map-shell-server-detail"
-            value={currentServer.serverId}
-            onChange={(event) => {
-              const nextServerId = event.target.value;
-              setSelectedServerId(nextServerId);
-              setHighlightedPlayerId(null);
-              navigate(`/servers/${nextServerId}`);
-            }}
-          >
-            {availableServers.map((server) => (
-              <option key={server.serverId} value={server.serverId}>
-                {shortenServerId(server.serverId)}
-              </option>
-            ))}
-          </select>
-        </>
+      serverSelect={
+        <select
+          id="map-shell-server-detail"
+          value={currentServer.serverId}
+          onChange={(event) => {
+            const nextServerId = event.target.value;
+            setSelectedServerId(nextServerId);
+            setHighlightedPlayerId(null);
+            navigate(`/servers/${nextServerId}`);
+          }}
+        >
+          {availableServers.map((server) => (
+            <option key={server.serverId} value={server.serverId}>
+              {shortenServerId(server.serverId)}
+            </option>
+          ))}
+        </select>
       }
-      stats={
-        <div className="map-shell-stat-row">
-          <div className="map-shell-card map-shell-stat">
-            <p className="muted small">Server Players</p>
-            <p className="map-shell-stat-value">{playersWithServer.length}</p>
-          </div>
-          <div className="map-shell-card map-shell-stat">
-            <p className="muted small">Updated</p>
-            <p className="map-shell-stat-value">{currentServer.updatedAt}</p>
-          </div>
-        </div>
-      }
+      topRightStats={{
+        playersOnline: summary?.onlineTotal ?? playersState?.servers.reduce((acc, server) => acc + server.players.length, 0) ?? 0,
+        serversOnline: summary?.serversOnline ?? availableServers.length,
+        lastUpdated: formatDate(summary?.lastUpdated ?? playersState?.lastUpdated ?? null),
+      }}
       drawerContent={
         <>
           <div className="server-card server-card-selected">
@@ -272,6 +283,7 @@ const ServerDetailPage: React.FC = () => {
         onExitFullscreen={() => setIsMapFullscreen(false)}
         formatServerId={shortenServerId}
         hideToolbar
+        controlsTopOffset={80}
       />
       <ServerModerationModal
         isOpen={modServerId !== null}
@@ -284,4 +296,3 @@ const ServerDetailPage: React.FC = () => {
 };
 
 export default ServerDetailPage;
-
