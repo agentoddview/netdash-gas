@@ -24,6 +24,7 @@ export type LiveMapPlayer = {
   speedMph?: number | null;
   speed?: number | null;
   vehicle?: string | number | null;
+  bus?: string | null;
   cash?: number | null;
   routeCode?: string | null;
   freedriveEnabled?: boolean | null;
@@ -1035,6 +1036,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         ? hoverPlayer.speedMph
         : null;
   const speedDisplay = speedSource === null ? null : `${Math.round(speedSource)} mph`;
+  const busDisplay =
+    typeof hoverPlayer?.bus === "string" && hoverPlayer.bus.trim().length > 0
+      ? hoverPlayer.bus.trim()
+      : null;
 
   const wrapperClassName = className ? `live-map-root ${className}` : "live-map-root";
 
@@ -1081,6 +1086,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
               {hoverPlayer.vehicle != null && (
                 <span className="pill">Vehicle {hoverPlayer.vehicle}</span>
               )}
+              {busDisplay ? <span className="pill">Bus {busDisplay}</span> : null}
               {speedDisplay ? <span className="pill">Speed {speedDisplay}</span> : null}
               <span className="pill">Miles {milesValue.toFixed(2)}</span>
               <span className="pill">Cash {hoverPlayer.cash ?? 0}</span>

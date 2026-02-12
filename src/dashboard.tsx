@@ -34,6 +34,7 @@ export type Player = {
   speed?: number | null;
   gameMiles?: number | null;
   vehicle?: string | number | null;
+  bus?: string | null;
   routeCode?: string | null;
   currentStopCode?: string | null;
   stopsServed?: number | null;

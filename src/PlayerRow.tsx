@@ -72,6 +72,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
         miles={milesValue}
         cash={player.cash ?? null}
         vehicleId={vehicleDisplay}
+        bus={player.bus ?? null}
         speedMph={speedSource}
         routeCode={player.routeCode ?? null}
         currentStopCode={player.currentStopCode ?? null}

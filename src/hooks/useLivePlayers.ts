@@ -53,6 +53,7 @@ export function useLivePlayers(pollIntervalMs = 5000): {
                     : null,
               gameMiles: typeof player.gameMiles === "number" ? player.gameMiles : null,
               vehicle: player.vehicle ?? null,
+              bus: player.bus ?? null,
               routeCode: player.routeCode ?? null,
               currentStopCode: player.currentStopCode ?? null,
               stopsServed: typeof player.stopsServed === "number" ? player.stopsServed : null,

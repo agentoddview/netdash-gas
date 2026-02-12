@@ -4,6 +4,7 @@ export interface PlayerStatsProps {
   miles?: number | null;
   cash?: number | null;
   vehicleId?: string | number | null;
+  bus?: string | null;
   speedMph?: number | null;
   routeCode?: string | number | null;
   currentStopCode?: string | null;
@@ -31,6 +32,7 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
   miles,
   cash,
   vehicleId,
+  bus,
   speedMph,
   routeCode,
   currentStopCode,
@@ -40,6 +42,10 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
 
   if (vehicleId !== null && vehicleId !== undefined && vehicleId !== "") {
     stats.push({ label: "Vehicle", value: String(vehicleId) });
+  }
+  if (typeof bus === "string" && bus.trim().length > 0) {
+    const busValue = bus.trim();
+    stats.push({ label: "Bus", value: busValue, title: busValue });
   }
 
   const speedVal = formatNumber(speedMph);
@@ -117,4 +123,3 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
 };
 
 export default PlayerStats;
-

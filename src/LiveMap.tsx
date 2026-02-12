@@ -124,6 +124,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
         speed: player.speed ?? null,
         speedMph: player.speedMph ?? null,
         vehicle: player.vehicle ?? null,
+        bus: player.bus ?? null,
         cash: player.cash ?? null,
         routeCode: player.routeCode ?? null,
         freedriveEnabled: player.freedriveEnabled ?? null,
