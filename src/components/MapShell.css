@@ -2,6 +2,7 @@
   --pad: 12px;
   --gap: 12px;
   --rail-w: 56px;
+  --content-left-offset: 0px;
   --hud-w: 420px;
   --hud-h: 176px;
   --hud-pad: 18px;
@@ -22,8 +23,22 @@
 
 .map-shell-map {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--content-left-offset);
   z-index: 0;
+  transition: left 220ms ease;
+}
+
+.map-shell.map-shell--live-rail-open {
+  --rail-w: 392px;
+  --content-left-offset: 336px;
+}
+
+.map-shell.map-shell--live-rail-closed {
+  --rail-w: 56px;
+  --content-left-offset: 0px;
 }
 
 .map-shell-map .map-wrapper,
@@ -496,5 +511,10 @@
     right: var(--pad);
     bottom: auto;
     max-width: calc(100vw - 2 * var(--pad));
+  }
+
+  .map-shell.map-shell--live-rail-open {
+    --content-left-offset: 0px;
+    --rail-w: 56px;
   }
 }

@@ -5,6 +5,7 @@ import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap from "./LiveMap";
 import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
+import LeftRail from "./components/LeftRail";
 import LivePlayerMenu from "./components/LivePlayerMenu";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
@@ -154,6 +155,7 @@ const DashboardPage: React.FC = () => {
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [isLeftRailOpen, setIsLeftRailOpen] = useState(true);
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -375,15 +377,40 @@ const DashboardPage: React.FC = () => {
   const handleClearSelectedPlayer = () => {
     applySelection("list", null);
   };
+  const handleToggleLeftRail = () => {
+    setIsLeftRailOpen((prev) => !prev);
+  };
+  const handleToggleDrawer = () => {
+    setDrawerOpen((prev) => !prev);
+  };
 
   return (
     <MapShell
+      className={`map-shell--live-rail ${isLeftRailOpen ? "map-shell--live-rail-open" : "map-shell--live-rail-closed"}`}
       activeTab="main"
       liveLabel={loading ? "Syncing" : "Live"}
       styles={globalStyles}
       drawerTitle="Servers & Players"
+      showLeftRailToggle={false}
+      leftOverlay={
+        <LeftRail
+          isOpen={isLeftRailOpen}
+          onToggleOpen={handleToggleLeftRail}
+          drawerOpen={drawerOpen}
+          onToggleDrawer={handleToggleDrawer}
+        >
+          <LivePlayerMenu
+            player={selectedPlayerContext?.player ?? null}
+            serverId={selectedPlayerContext?.serverId ?? null}
+            serverLabel={selectedPlayerContext?.serverLabel ?? null}
+            onViewPage={handleViewSelectedPlayerPage}
+            onCenterOnMap={handleCenterSelectedPlayer}
+            onClose={handleClearSelectedPlayer}
+          />
+        </LeftRail>
+      }
       drawerOpen={drawerOpen}
-      onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
+      onToggleDrawer={handleToggleDrawer}
       onCloseDrawer={() => setDrawerOpen(false)}
       serverSelect={
         <select
@@ -404,77 +431,67 @@ const DashboardPage: React.FC = () => {
         lastUpdated: error ? "Error" : formatDate(summary?.lastUpdated),
       }}
       drawerContent={
-        <div className="dashboard-drawer-stack">
-          <LivePlayerMenu
-            player={selectedPlayerContext?.player ?? null}
-            serverId={selectedPlayerContext?.serverId ?? null}
-            serverLabel={selectedPlayerContext?.serverLabel ?? null}
-            onViewPage={handleViewSelectedPlayerPage}
-            onCenterOnMap={handleCenterSelectedPlayer}
-            onClose={handleClearSelectedPlayer}
-          />
-          <div className="server-grid">
-            {loading ? <p className="muted">Loading servers...</p> : null}
-            {!loading && servers.length === 0 ? <p className="muted">No servers online right now.</p> : null}
-            {!loading &&
-              servers.map((server) => {
-                const joinUrl = getJoinUrl(server);
-                const isSelected = currentServerId === server.serverId;
-                return (
-                  <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
-                    <div className="server-header">
-                      <div>
-                        <p className="muted">Server</p>
-                        <h3>{shortenServerId(server.serverId)}</h3>
-                        <p className="muted small">Updated {formatDate(server.updatedAt)}</p>
-                      </div>
-                      <div className="server-actions">
-                        <button className="view-map" onClick={() => handleSelectServer(server.serverId)}>
-                          View
-                        </button>
-                        {canModerateServers ? (
-                          <button
-                            className="view-map"
-                            onClick={() => {
-                              setModServerId(server.serverId);
-                              setModServerName(shortenServerId(server.serverId));
-                            }}
-                          >
-                            Tools
-                          </button>
-                        ) : null}
-                        {joinUrl ? (
-                          <a className="join-button" href={joinUrl}>
-                            Join
-                          </a>
-                        ) : (
-                          <span className="muted small">Join unavailable</span>
-                        )}
-                      </div>
+        <div className="server-grid">
+          {loading ? <p className="muted">Loading servers...</p> : null}
+          {!loading && servers.length === 0 ? <p className="muted">No servers online right now.</p> : null}
+          {!loading &&
+            servers.map((server) => {
+              const joinUrl = getJoinUrl(server);
+              const isSelected = currentServerId === server.serverId;
+              return (
+                <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
+                  <div className="server-header">
+                    <div>
+                      <p className="muted">Server</p>
+                      <h3>{shortenServerId(server.serverId)}</h3>
+                      <p className="muted small">Updated {formatDate(server.updatedAt)}</p>
                     </div>
-                    <div className="player-list">
-                      {server.players && server.players.length > 0 ? (
-                        server.players.map((player) => (
-                          <PlayerRowItem
-                            key={`${server.serverId}-${player.userId}`}
-                            player={player}
-                            avatarUrl={avatarUrl}
-                            serverId={server.serverId}
-                            selected={highlightedPlayerId === player.userId}
-                            onSelect={() => {
-                              handleSelectServer(server.serverId);
-                              handleSelectPlayerFromRow(player.userId);
-                            }}
-                          />
-                        ))
+                    <div className="server-actions">
+                      <button className="view-map" onClick={() => handleSelectServer(server.serverId)}>
+                        View
+                      </button>
+                      {canModerateServers ? (
+                        <button
+                          className="view-map"
+                          onClick={() => {
+                            setModServerId(server.serverId);
+                            setModServerName(shortenServerId(server.serverId));
+                          }}
+                        >
+                          Tools
+                        </button>
+                      ) : null}
+                      {joinUrl ? (
+                        <a className="join-button" href={joinUrl}>
+                          Join
+                        </a>
                       ) : (
-                        <p className="muted">No players in this server.</p>
+                        <span className="muted small">Join unavailable</span>
                       )}
                     </div>
                   </div>
-                );
-              })}
-          </div>
+                  <div className="player-list">
+                    {server.players && server.players.length > 0 ? (
+                      server.players.map((player) => (
+                        <PlayerRowItem
+                          key={`${server.serverId}-${player.userId}`}
+                          player={player}
+                          avatarUrl={avatarUrl}
+                          serverId={server.serverId}
+                          selected={highlightedPlayerId === player.userId}
+                          onSelect={() => {
+                            handleSelectServer(server.serverId);
+                            handleSelectPlayerFromRow(player.userId);
+                          }}
+                        />
+                      ))
+                    ) : (
+                      <p className="muted">No players in this server.</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
         </div>
       }
     >

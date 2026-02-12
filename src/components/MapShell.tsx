@@ -9,6 +9,7 @@ import "./MapShell.css";
 type ActiveTab = "main" | "servers" | "players" | "statistics";
 
 type MapShellProps = {
+  className?: string;
   activeTab: ActiveTab;
   title?: string;
   eyebrow?: string;
@@ -17,6 +18,8 @@ type MapShellProps = {
   styles?: string;
   serverSelect?: React.ReactNode;
   showServerSelect?: boolean;
+  showLeftRailToggle?: boolean;
+  leftOverlay?: React.ReactNode;
   topRightStats: {
     playersOnline: number | string;
     serversOnline: number | string;
@@ -31,6 +34,7 @@ type MapShellProps = {
 };
 
 const MapShell: React.FC<MapShellProps> = ({
+  className,
   activeTab,
   title = "Operations Pulse",
   eyebrow = "Network Dashboard",
@@ -39,6 +43,8 @@ const MapShell: React.FC<MapShellProps> = ({
   styles,
   serverSelect,
   showServerSelect = true,
+  showLeftRailToggle = true,
+  leftOverlay,
   topRightStats,
   drawerTitle = "Servers & Players",
   drawerOpen,
@@ -54,23 +60,27 @@ const MapShell: React.FC<MapShellProps> = ({
 
   const avatarSrc = user?.avatarUrl;
   const avatarFallback = useMemo(() => user?.username?.charAt(0)?.toUpperCase() ?? "?", [user?.username]);
+  const rootClassName = className ? `map-shell ${className}` : "map-shell";
 
   return (
-    <div className="map-shell">
+    <div className={rootClassName}>
       {styles ? <style>{styles}</style> : null}
       <div className="map-shell-map">{children}</div>
 
       <div className="overlayLayer">
-        <aside className="leftRail">
-          <button
-            className={`leftRail-menu ${drawerOpen ? "leftRail-menu--open" : ""}`}
-            onClick={onToggleDrawer}
-            title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-            aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-          >
-            {drawerOpen ? <X size={18} /> : <Menu size={18} />}
-          </button>
-        </aside>
+        {showLeftRailToggle ? (
+          <aside className="leftRail">
+            <button
+              className={`leftRail-menu ${drawerOpen ? "leftRail-menu--open" : ""}`}
+              onClick={onToggleDrawer}
+              title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
+              aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
+            >
+              {drawerOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </aside>
+        ) : null}
+        {leftOverlay}
 
         <div className="map-shell-top-left">
           <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
