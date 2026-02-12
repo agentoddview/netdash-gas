@@ -40,6 +40,12 @@
   display: grid;
   place-items: center;
   cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 180ms ease, transform 120ms ease;
+}
+
+.live-left-rail__icon-btn:hover {
+  border-color: rgba(96, 165, 250, 0.7);
+  transform: translateY(-1px);
 }
 
 .theme-light .live-left-rail__icon-btn {
@@ -49,7 +55,7 @@
 .live-left-rail__icon-btn--active {
   border-color: rgba(96, 165, 250, 0.7);
   box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.35);
-  background: rgba(37, 99, 235, 0.2);
+  background: rgba(37, 99, 235, 0.34);
 }
 
 .live-left-rail__panel {
@@ -98,6 +104,33 @@
 
 .live-left-rail--closed {
   width: 56px;
+}
+
+.left-panel-view {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: left-panel-enter 180ms ease;
+}
+
+.left-panel-view--servers .server-grid {
+  min-height: 0;
+  flex: 1;
+}
+
+.left-panel-view--player {
+  min-height: 0;
+}
+
+@keyframes left-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @media (max-width: 900px) {

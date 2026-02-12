@@ -1,58 +1,80 @@
 import React from "react";
-import { List, Menu, X } from "lucide-react";
+import { BusFront, UserRound, X } from "lucide-react";
 import "./LeftRail.css";
 
+export type LeftPanelView = "servers" | "player";
+
 type LeftRailProps = {
-  isOpen: boolean;
-  onToggleOpen: () => void;
+  activeView: LeftPanelView;
+  onSelectView: (view: LeftPanelView) => void;
   drawerOpen: boolean;
-  onToggleDrawer: () => void;
-  children: React.ReactNode;
+  onOpenDrawer: () => void;
+  mode?: "single" | "stacked";
+  stackedOpen?: boolean;
+  onToggleStackedOpen?: () => void;
+  stackedTitle?: string;
+  children?: React.ReactNode;
 };
 
 const LeftRail: React.FC<LeftRailProps> = ({
-  isOpen,
-  onToggleOpen,
+  activeView,
+  onSelectView,
   drawerOpen,
-  onToggleDrawer,
+  onOpenDrawer,
+  mode = "single",
+  stackedOpen = false,
+  onToggleStackedOpen,
+  stackedTitle = "Live Player Menu",
   children,
 }) => {
+  const showStackedPanel = mode === "stacked" && stackedOpen;
+  const selectView = (view: LeftPanelView) => {
+    onSelectView(view);
+    if (!drawerOpen) {
+      onOpenDrawer();
+    }
+  };
+
   return (
-    <aside className={`live-left-rail ${isOpen ? "live-left-rail--open" : "live-left-rail--closed"}`}>
+    <aside
+      className={`live-left-rail ${showStackedPanel ? "live-left-rail--open" : "live-left-rail--closed"} ${
+        mode === "stacked" ? "live-left-rail--stacked" : "live-left-rail--single"
+      }`}
+    >
       <div className="live-left-rail__controls">
         <button
           type="button"
-          className={`live-left-rail__icon-btn ${isOpen ? "live-left-rail__icon-btn--active" : ""}`}
-          onClick={onToggleOpen}
-          title={isOpen ? "Collapse live player menu" : "Expand live player menu"}
-          aria-label={isOpen ? "Collapse live player menu" : "Expand live player menu"}
+          className={`live-left-rail__icon-btn ${activeView === "servers" ? "live-left-rail__icon-btn--active" : ""}`}
+          onClick={() => selectView("servers")}
+          title="Servers & Players"
+          aria-label="Show servers and players panel"
         >
-          <Menu size={18} />
+          <BusFront size={18} />
         </button>
         <button
           type="button"
-          className={`live-left-rail__icon-btn ${drawerOpen ? "live-left-rail__icon-btn--active" : ""}`}
-          onClick={onToggleDrawer}
-          title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-          aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
+          className={`live-left-rail__icon-btn ${activeView === "player" ? "live-left-rail__icon-btn--active" : ""}`}
+          onClick={() => selectView("player")}
+          title="Live Player Menu"
+          aria-label="Show live player menu panel"
         >
-          <List size={18} />
+          <UserRound size={18} />
         </button>
       </div>
 
-      {isOpen ? (
+      {showStackedPanel ? (
         <section className="live-left-rail__panel map-shell-card" aria-label="Live player menu rail">
           <header className="live-left-rail__panel-header">
             <div>
               <p className="muted small">Sidebar</p>
-              <h2>Live Player Menu</h2>
+              <h2>{stackedTitle}</h2>
             </div>
             <button
               type="button"
               className="live-left-rail__close-btn"
-              onClick={onToggleOpen}
-              title="Collapse live player menu"
-              aria-label="Collapse live player menu"
+              onClick={onToggleStackedOpen}
+              title="Collapse rail panel"
+              aria-label="Collapse rail panel"
             >
               <X size={16} />
             </button>
