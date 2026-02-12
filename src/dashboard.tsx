@@ -1,9 +1,11 @@
 import React, { useEffect, useState, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import "./dashboardLayout.css";
 import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap from "./LiveMap";
 import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
+import LivePlayerMenu from "./components/LivePlayerMenu";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
 
@@ -143,6 +145,7 @@ export const getStaffHighlight = (rank?: string | null): { color?: string; icon?
 };
 
 const DashboardPage: React.FC = () => {
+  const navigate = useNavigate();
   const { user, logout, unlinkDiscord, unlinkRoblox } = useAuth();
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [playersState, setPlayersState] = useState<PlayersResponse | null>(null);
@@ -341,6 +344,37 @@ const DashboardPage: React.FC = () => {
 
   const servers = playersState?.servers || [];
   const currentServerId = selectedServerId ?? servers[0]?.serverId ?? "";
+  const selectedPlayerContext = (() => {
+    if (highlightedPlayerId === null) return null;
+    for (const server of servers) {
+      const match = (server.players || []).find((player) => player.userId === highlightedPlayerId);
+      if (match) {
+        return {
+          player: match,
+          serverId: server.serverId,
+          serverLabel: shortenServerId(server.serverId),
+        };
+      }
+    }
+    return null;
+  })();
+
+  const handleViewSelectedPlayerPage = () => {
+    if (!selectedPlayerContext?.player) return;
+    navigate(`/players/${selectedPlayerContext.player.userId}`);
+  };
+
+  const handleCenterSelectedPlayer = () => {
+    if (!selectedPlayerContext?.player) return;
+    if (currentServerId !== selectedPlayerContext.serverId) {
+      setSelectedServerId(selectedPlayerContext.serverId);
+    }
+    applySelection("list", selectedPlayerContext.player.userId);
+  };
+
+  const handleClearSelectedPlayer = () => {
+    applySelection("list", null);
+  };
 
   return (
     <MapShell
@@ -370,67 +404,77 @@ const DashboardPage: React.FC = () => {
         lastUpdated: error ? "Error" : formatDate(summary?.lastUpdated),
       }}
       drawerContent={
-        <div className="server-grid">
-          {loading ? <p className="muted">Loading servers...</p> : null}
-          {!loading && servers.length === 0 ? <p className="muted">No servers online right now.</p> : null}
-          {!loading &&
-            servers.map((server) => {
-              const joinUrl = getJoinUrl(server);
-              const isSelected = currentServerId === server.serverId;
-              return (
-                <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
-                  <div className="server-header">
-                    <div>
-                      <p className="muted">Server</p>
-                      <h3>{shortenServerId(server.serverId)}</h3>
-                      <p className="muted small">Updated {formatDate(server.updatedAt)}</p>
-                    </div>
-                    <div className="server-actions">
-                      <button className="view-map" onClick={() => handleSelectServer(server.serverId)}>
-                        View
-                      </button>
-                      {canModerateServers ? (
-                        <button
-                          className="view-map"
-                          onClick={() => {
-                            setModServerId(server.serverId);
-                            setModServerName(shortenServerId(server.serverId));
-                          }}
-                        >
-                          Tools
+        <div className="dashboard-drawer-stack">
+          <LivePlayerMenu
+            player={selectedPlayerContext?.player ?? null}
+            serverId={selectedPlayerContext?.serverId ?? null}
+            serverLabel={selectedPlayerContext?.serverLabel ?? null}
+            onViewPage={handleViewSelectedPlayerPage}
+            onCenterOnMap={handleCenterSelectedPlayer}
+            onClose={handleClearSelectedPlayer}
+          />
+          <div className="server-grid">
+            {loading ? <p className="muted">Loading servers...</p> : null}
+            {!loading && servers.length === 0 ? <p className="muted">No servers online right now.</p> : null}
+            {!loading &&
+              servers.map((server) => {
+                const joinUrl = getJoinUrl(server);
+                const isSelected = currentServerId === server.serverId;
+                return (
+                  <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
+                    <div className="server-header">
+                      <div>
+                        <p className="muted">Server</p>
+                        <h3>{shortenServerId(server.serverId)}</h3>
+                        <p className="muted small">Updated {formatDate(server.updatedAt)}</p>
+                      </div>
+                      <div className="server-actions">
+                        <button className="view-map" onClick={() => handleSelectServer(server.serverId)}>
+                          View
                         </button>
-                      ) : null}
-                      {joinUrl ? (
-                        <a className="join-button" href={joinUrl}>
-                          Join
-                        </a>
+                        {canModerateServers ? (
+                          <button
+                            className="view-map"
+                            onClick={() => {
+                              setModServerId(server.serverId);
+                              setModServerName(shortenServerId(server.serverId));
+                            }}
+                          >
+                            Tools
+                          </button>
+                        ) : null}
+                        {joinUrl ? (
+                          <a className="join-button" href={joinUrl}>
+                            Join
+                          </a>
+                        ) : (
+                          <span className="muted small">Join unavailable</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="player-list">
+                      {server.players && server.players.length > 0 ? (
+                        server.players.map((player) => (
+                          <PlayerRowItem
+                            key={`${server.serverId}-${player.userId}`}
+                            player={player}
+                            avatarUrl={avatarUrl}
+                            serverId={server.serverId}
+                            selected={highlightedPlayerId === player.userId}
+                            onSelect={() => {
+                              handleSelectServer(server.serverId);
+                              handleSelectPlayerFromRow(player.userId);
+                            }}
+                          />
+                        ))
                       ) : (
-                        <span className="muted small">Join unavailable</span>
+                        <p className="muted">No players in this server.</p>
                       )}
                     </div>
                   </div>
-                  <div className="player-list">
-                    {server.players && server.players.length > 0 ? (
-                      server.players.map((player) => (
-                        <PlayerRowItem
-                          key={`${server.serverId}-${player.userId}`}
-                          player={player}
-                          avatarUrl={avatarUrl}
-                          serverId={server.serverId}
-                          selected={highlightedPlayerId === player.userId}
-                          onSelect={() => {
-                            handleSelectServer(server.serverId);
-                            handleSelectPlayerFromRow(player.userId);
-                          }}
-                        />
-                      ))
-                    ) : (
-                      <p className="muted">No players in this server.</p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+          </div>
         </div>
       }
     >
