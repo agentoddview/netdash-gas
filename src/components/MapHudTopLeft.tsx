@@ -3,9 +3,10 @@ import { useNavigate } from "react-router-dom";
 
 type ActiveTab = "main" | "servers" | "players" | "statistics";
 
-type OperationsPulseBarProps = {
+type MapHudTopLeftProps = {
   activeTab: ActiveTab;
   title?: string;
+  eyebrow?: string;
 };
 
 const tabs: Array<{ id: ActiveTab; label: string; path: string }> = [
@@ -15,20 +16,25 @@ const tabs: Array<{ id: ActiveTab; label: string; path: string }> = [
   { id: "statistics", label: "Statistics", path: "/statistics" },
 ];
 
-const OperationsPulseBar: React.FC<OperationsPulseBarProps> = ({ activeTab, title = "Operations Pulse" }) => {
+const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
+  activeTab,
+  title = "Operations Pulse",
+  eyebrow = "Network Dashboard",
+}) => {
   const navigate = useNavigate();
 
   return (
-    <div className="map-shell-card operations-pulse-bar" role="tablist" aria-label="Primary navigation">
-      <div className="operations-pulse-bar__title" aria-hidden="true">
-        {title}
+    <div className="map-shell-card hudTopLeft">
+      <div className="hudTopLeft-head">
+        <p className="eyebrow">{eyebrow}</p>
+        <h1 className="hudTopLeft-title">{title}</h1>
       </div>
-      <div className="operations-pulse-bar__tabs">
+      <div className="hudTopLeft-tabs top-nav" role="tablist" aria-label="Dashboard sections">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
-            className={`nav-link operations-pulse-bar__tab ${activeTab === tab.id ? "nav-link--active" : ""}`}
+            className={`nav-link ${activeTab === tab.id ? "nav-link--active" : ""}`}
             onClick={() => navigate(tab.path)}
             role="tab"
             aria-selected={activeTab === tab.id}
@@ -41,4 +47,4 @@ const OperationsPulseBar: React.FC<OperationsPulseBarProps> = ({ activeTab, titl
   );
 };
 
-export default OperationsPulseBar;
+export default MapHudTopLeft;

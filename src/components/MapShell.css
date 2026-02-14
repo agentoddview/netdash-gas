@@ -3,7 +3,8 @@
   --gap: 12px;
   --content-left-offset: 0px;
   --hud-w: 420px;
-  --hud-h: 64px;
+  --hud-h: 156px;
+  --hud-pad: 18px;
   --panel-mode-h: 0px;
   --panel-mode-gap: 0px;
   --server-select-w: 340px;
@@ -81,56 +82,46 @@
   border-color: rgba(17, 24, 39, 0.12);
 }
 
-.operations-pulse-bar {
+.hudTopLeft {
   width: 100%;
   height: var(--hud-h);
-  border-radius: 9999px;
-  padding: 6px;
+  padding: var(--hud-pad);
   pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto auto;
+  align-content: start;
+  gap: 10px;
 }
 
-.operations-pulse-bar__title {
-  flex: 0 0 auto;
-  height: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 14px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.08);
+.hudTopLeft-head .eyebrow {
+  margin: 0 0 6px 0;
+  font-size: 12px;
+  letter-spacing: 0.11em;
+  opacity: 0.75;
+}
+
+.hudTopLeft-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.08;
   font-weight: 700;
-  font-size: 15px;
-  line-height: 1;
 }
 
-.theme-light .operations-pulse-bar__title {
-  background: rgba(15, 23, 42, 0.08);
-}
-
-.operations-pulse-bar__tabs {
-  min-width: 0;
-  flex: 1 1 auto;
+.hudTopLeft-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  padding-bottom: 1px;
+  flex-wrap: wrap;
+  margin: 0;
 }
 
-.operations-pulse-bar__tab,
-.panel-mode-row__buttons .nav-link {
+.hudTopLeft-tabs .nav-link {
   height: 36px;
   padding: 0 12px;
   border-radius: 10px;
   font-size: 13px;
   white-space: nowrap;
   margin: 0;
-  flex: 0 0 auto;
 }
 
 .map-shell--has-panel-mode-row {
@@ -543,6 +534,7 @@
 
 @media (max-width: 900px) {
   .map-shell {
+    --hud-pad: 14px;
     --hud-w: calc(100vw - var(--hud-left) - var(--pad));
     --server-select-w: calc(100vw - var(--hud-left) - var(--pad));
     --drawer-w: calc(100vw - var(--drawer-left) - var(--pad));
@@ -567,19 +559,12 @@
     width: calc(100vw - var(--hud-left) - var(--pad));
   }
 
-  .operations-pulse-bar {
-    height: auto;
-    min-height: var(--hud-h);
-    align-items: flex-start;
-    gap: 6px;
+  .hudTopLeft-title {
+    font-size: 28px;
   }
 
-  .operations-pulse-bar__title {
-    height: 36px;
-  }
-
-  .operations-pulse-bar__tabs {
-    overflow-x: auto;
-    padding-right: 2px;
+  .hudTopLeft-tabs .nav-link {
+    padding: 0 10px;
+    font-size: 12px;
   }
 }
