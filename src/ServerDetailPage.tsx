@@ -29,7 +29,6 @@ const ServerDetailPage: React.FC = () => {
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(true);
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
@@ -195,9 +194,7 @@ const ServerDetailPage: React.FC = () => {
       liveLabel={loading ? "Syncing" : "Live"}
       styles={globalStyles}
       drawerTitle={`Server ${shortenServerId(currentServer.serverId)}`}
-      drawerOpen={drawerOpen}
-      onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
-      onCloseDrawer={() => setDrawerOpen(false)}
+      drawerOpen
       serverSelect={
         <select
           id="map-shell-server-detail"

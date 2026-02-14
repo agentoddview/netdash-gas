@@ -5,7 +5,7 @@ import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap from "./LiveMap";
 import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
-import LeftRail, { type LeftPanelView } from "./components/LeftRail";
+import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
@@ -154,8 +154,7 @@ const DashboardPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(true);
-  const [leftPanelView, setLeftPanelView] = useState<LeftPanelView>("servers");
+  const [panelMode, setPanelMode] = useState<PanelMode>("servers");
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -377,29 +376,15 @@ const DashboardPage: React.FC = () => {
   const handleClearSelectedPlayer = () => {
     applySelection("list", null);
   };
-  const handleSelectLeftPanelView = (view: LeftPanelView) => {
-    setLeftPanelView(view);
-    setDrawerOpen(true);
-  };
 
   return (
     <MapShell
       activeTab="main"
       liveLabel={loading ? "Syncing" : "Live"}
       styles={globalStyles}
-      drawerTitle={leftPanelView === "servers" ? "Servers & Players" : "Live Player Menu"}
-      showLeftRailToggle={false}
-      leftOverlay={
-        <LeftRail
-          activeView={leftPanelView}
-          onSelectView={handleSelectLeftPanelView}
-          drawerOpen={drawerOpen}
-          onOpenDrawer={() => setDrawerOpen(true)}
-        />
-      }
-      drawerOpen={drawerOpen}
-      onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
-      onCloseDrawer={() => setDrawerOpen(false)}
+      drawerTitle={panelMode === "servers" ? "Servers & Players" : "Live Player Menu"}
+      panelModeRow={<PanelModeRow mode={panelMode} setMode={setPanelMode} />}
+      drawerOpen
       serverSelect={
         <select
           id="map-shell-main-server"
@@ -419,8 +404,8 @@ const DashboardPage: React.FC = () => {
         lastUpdated: error ? "Error" : formatDate(summary?.lastUpdated),
       }}
       drawerContent={
-        <div key={leftPanelView} className={`left-panel-view left-panel-view--${leftPanelView}`}>
-          {leftPanelView === "servers" ? (
+        <div key={panelMode} className={`left-panel-view left-panel-view--${panelMode}`}>
+          {panelMode === "servers" ? (
             <div className="server-grid">
               {loading ? <p className="muted">Loading servers...</p> : null}
               {!loading && servers.length === 0 ? <p className="muted">No servers online right now.</p> : null}

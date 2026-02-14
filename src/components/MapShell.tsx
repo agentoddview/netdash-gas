@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Menu, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
 import MapHudTopLeft from "./MapHudTopLeft";
@@ -20,8 +20,7 @@ type MapShellProps = {
   serverSelect?: React.ReactNode;
   showServerSelect?: boolean;
   showSubNav?: boolean;
-  showLeftRailToggle?: boolean;
-  leftOverlay?: React.ReactNode;
+  panelModeRow?: React.ReactNode;
   topRightStats: {
     playersOnline: number | string;
     serversOnline: number | string;
@@ -29,8 +28,7 @@ type MapShellProps = {
   };
   drawerTitle?: string;
   drawerOpen: boolean;
-  onToggleDrawer: () => void;
-  onCloseDrawer: () => void;
+  onCloseDrawer?: () => void;
   drawerContent: React.ReactNode;
   children: React.ReactNode;
 };
@@ -46,12 +44,10 @@ const MapShell: React.FC<MapShellProps> = ({
   serverSelect,
   showServerSelect = true,
   showSubNav = true,
-  showLeftRailToggle = true,
-  leftOverlay,
+  panelModeRow,
   topRightStats,
   drawerTitle = "Servers & Players",
   drawerOpen,
-  onToggleDrawer,
   onCloseDrawer,
   drawerContent,
   children,
@@ -63,7 +59,9 @@ const MapShell: React.FC<MapShellProps> = ({
 
   const avatarSrc = user?.avatarUrl;
   const avatarFallback = useMemo(() => user?.username?.charAt(0)?.toUpperCase() ?? "?", [user?.username]);
-  const rootClassName = className ? `map-shell ${className}` : "map-shell";
+  const rootClassName = `${className ? `map-shell ${className}` : "map-shell"} ${
+    panelModeRow ? "map-shell--has-panel-mode-row" : ""
+  }`;
 
   return (
     <div className={rootClassName}>
@@ -71,20 +69,6 @@ const MapShell: React.FC<MapShellProps> = ({
       <div className="map-shell-map">{children}</div>
 
       <div className="overlayLayer">
-        {showLeftRailToggle ? (
-          <aside className="leftRail">
-            <button
-              className={`leftRail-menu ${drawerOpen ? "leftRail-menu--open" : ""}`}
-              onClick={onToggleDrawer}
-              title={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-              aria-label={drawerOpen ? "Hide servers and players" : "Show servers and players"}
-            >
-              {drawerOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
-          </aside>
-        ) : null}
-        {leftOverlay}
-
         <div className="map-shell-top-left">
           <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
         </div>
@@ -92,6 +76,9 @@ const MapShell: React.FC<MapShellProps> = ({
           <div className="map-shell-subnav map-shell-card">
             <DashboardSubNav activeTab={activeTab} />
           </div>
+        ) : null}
+        {panelModeRow ? (
+          <div className="map-shell-panel-mode-row map-shell-card">{panelModeRow}</div>
         ) : null}
 
         {showServerSelect && serverSelect ? (
@@ -184,9 +171,11 @@ const MapShell: React.FC<MapShellProps> = ({
                 <p className="muted small">Sidebar</p>
                 <h2>{drawerTitle}</h2>
               </div>
-              <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
-                <X size={16} />
-              </button>
+              {onCloseDrawer ? (
+                <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
+                  <X size={16} />
+                </button>
+              ) : null}
             </div>
             <div className="map-shell-drawer-body">{drawerContent}</div>
           </aside>

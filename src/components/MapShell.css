@@ -1,19 +1,22 @@
 .map-shell {
   --pad: 12px;
   --gap: 12px;
-  --rail-w: 56px;
-  --content-left-offset: calc(var(--pad) + var(--rail-w) + var(--gap));
+  --content-left-offset: 0px;
   --hud-w: 420px;
   --hud-h: 114px;
   --subnav-h: 56px;
+  --panel-mode-h: 0px;
+  --panel-mode-gap: 0px;
   --hud-pad: 18px;
   --server-select-w: 340px;
   --server-select-h: 86px;
   --drawer-w: 420px;
-  --hud-left: calc(var(--pad) + var(--rail-w) + var(--gap));
+  --hud-left: var(--pad);
   --server-select-left: calc(var(--hud-left) + var(--hud-w) + var(--gap));
   --drawer-left: var(--hud-left);
-  --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap));
+  --drawer-top: calc(
+    var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap) + var(--panel-mode-h) + var(--panel-mode-gap)
+  );
   --drawer-max-w: min(var(--drawer-w), calc(100vw - var(--drawer-left) - var(--pad)));
   position: relative;
   width: 100vw;
@@ -55,56 +58,6 @@
   inset: 0;
   z-index: 10;
   pointer-events: none;
-}
-
-.leftRail {
-  position: fixed;
-  left: var(--pad);
-  top: var(--pad);
-  bottom: var(--pad);
-  width: var(--rail-w);
-  z-index: 60;
-  pointer-events: auto;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 10px;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(10, 15, 30, 0.55);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-
-.theme-light .leftRail {
-  background: rgba(245, 248, 255, 0.86);
-  border-color: rgba(17, 24, 39, 0.14);
-}
-
-.leftRail-menu {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(15, 23, 42, 0.52);
-  color: var(--text);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
-}
-
-.leftRail-menu:hover {
-  background: rgba(59, 130, 246, 0.18);
-  box-shadow: 0 0 14px rgba(59, 130, 246, 0.35);
-}
-
-.leftRail-menu:active {
-  transform: scale(0.96);
-}
-
-.leftRail-menu--open {
-  transform: rotate(90deg);
 }
 
 .map-shell-top-left {
@@ -180,6 +133,72 @@
   font-size: 13px;
   white-space: nowrap;
   margin: 0;
+}
+
+.map-shell--has-panel-mode-row {
+  --panel-mode-h: 56px;
+  --panel-mode-gap: var(--gap);
+}
+
+.map-shell-panel-mode-row {
+  position: fixed;
+  top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap));
+  left: var(--hud-left);
+  width: var(--drawer-max-w);
+  min-height: var(--panel-mode-h);
+  z-index: 50;
+  pointer-events: auto;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+}
+
+.panel-mode-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.panel-mode-row__label {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-right: 2px;
+}
+
+.panel-mode-row__buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.left-panel-view {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: left-panel-enter 180ms ease;
+}
+
+.left-panel-view--servers .server-grid {
+  min-height: 0;
+  flex: 1;
+}
+
+.left-panel-view--player {
+  min-height: 0;
+}
+
+@keyframes left-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .map-shell-server-select {
@@ -501,13 +520,14 @@
     --hud-w: calc(100vw - var(--hud-left) - var(--pad));
     --server-select-w: calc(100vw - var(--hud-left) - var(--pad));
     --drawer-w: calc(100vw - var(--drawer-left) - var(--pad));
-    --content-left-offset: 0px;
-    --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap) + var(--server-select-h) + var(--gap));
+    --drawer-top: calc(
+      var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap) + var(--panel-mode-h) + var(--panel-mode-gap) + var(--server-select-h) + var(--gap)
+    );
   }
 
   .map-shell-server-select {
     left: var(--hud-left);
-    top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap));
+    top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap) + var(--panel-mode-h) + var(--panel-mode-gap));
   }
 
   .topRightHud {
@@ -518,6 +538,10 @@
   }
 
   .map-shell-subnav {
+    width: calc(100vw - var(--hud-left) - var(--pad));
+  }
+
+  .map-shell-panel-mode-row {
     width: calc(100vw - var(--hud-left) - var(--pad));
   }
 }
