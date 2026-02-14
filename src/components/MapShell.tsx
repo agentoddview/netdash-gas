@@ -3,8 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
-import MapHudTopLeft from "./MapHudTopLeft";
-import DashboardSubNav from "./DashboardSubNav";
+import OperationsPulseBar from "./OperationsPulseBar";
 import "./MapShell.css";
 
 type ActiveTab = "main" | "servers" | "players" | "statistics";
@@ -13,13 +12,11 @@ type MapShellProps = {
   className?: string;
   activeTab: ActiveTab;
   title?: string;
-  eyebrow?: string;
   showLiveDot?: boolean;
   liveLabel?: string;
   styles?: string;
   serverSelect?: React.ReactNode;
   showServerSelect?: boolean;
-  showSubNav?: boolean;
   panelModeRow?: React.ReactNode;
   topRightStats: {
     playersOnline: number | string;
@@ -37,13 +34,11 @@ const MapShell: React.FC<MapShellProps> = ({
   className,
   activeTab,
   title = "Operations Pulse",
-  eyebrow = "Network Dashboard",
   showLiveDot = true,
   liveLabel = "Live",
   styles,
   serverSelect,
   showServerSelect = true,
-  showSubNav = true,
   panelModeRow,
   topRightStats,
   drawerTitle = "Servers & Players",
@@ -70,13 +65,8 @@ const MapShell: React.FC<MapShellProps> = ({
 
       <div className="overlayLayer">
         <div className="map-shell-top-left">
-          <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
+          <OperationsPulseBar activeTab={activeTab} title={title} />
         </div>
-        {showSubNav ? (
-          <div className="map-shell-subnav map-shell-card">
-            <DashboardSubNav activeTab={activeTab} />
-          </div>
-        ) : null}
         {panelModeRow ? (
           <div className="map-shell-panel-mode-row map-shell-card">{panelModeRow}</div>
         ) : null}

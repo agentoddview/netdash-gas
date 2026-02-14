@@ -1,4 +1,5 @@
 import React from "react";
+import { LayoutList, UserRound } from "lucide-react";
 
 export type PanelMode = "servers" | "player";
 
@@ -14,17 +15,21 @@ const PanelModeRow: React.FC<PanelModeRowProps> = ({ mode, setMode }) => {
       <div className="panel-mode-row__buttons">
         <button
           type="button"
-          className={`nav-link ${mode === "servers" ? "nav-link--active" : ""}`}
+          className={`panel-mode-row__icon-btn ${mode === "servers" ? "panel-mode-row__icon-btn--active" : ""}`}
           onClick={() => setMode("servers")}
+          title="Servers & Players"
+          aria-label="Servers & Players"
         >
-          Servers & Players
+          <LayoutList size={16} />
         </button>
         <button
           type="button"
-          className={`nav-link ${mode === "player" ? "nav-link--active" : ""}`}
+          className={`panel-mode-row__icon-btn ${mode === "player" ? "panel-mode-row__icon-btn--active" : ""}`}
           onClick={() => setMode("player")}
+          title="Live Player"
+          aria-label="Live Player"
         >
-          Live Player
+          <UserRound size={16} />
         </button>
       </div>
     </div>
