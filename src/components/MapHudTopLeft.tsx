@@ -27,7 +27,7 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
     <div className="map-shell-card hudTopLeft">
       <div className="hudTopLeft-head">
         <p className="eyebrow">{eyebrow}</p>
-        <h1 className="hudTopLeft-title">{title}</h1>
+        <h1>{title}</h1>
       </div>
       <div className="hudTopLeft-tabs top-nav" role="tablist" aria-label="Dashboard sections">
         {tabs.map((tab) => (

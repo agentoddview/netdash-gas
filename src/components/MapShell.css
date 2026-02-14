@@ -1,7 +1,6 @@
 .map-shell {
   --gap: 12px;
   --hud-w: 420px;
-  --hud-h: 156px;
   --hud-pad: 18px;
   --server-select-w: 340px;
   --server-select-h: 86px;
@@ -53,6 +52,7 @@
 .map-shell-overlay-container {
   position: relative;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--header-gap-y);
@@ -83,13 +83,9 @@
 
 .hudTopLeft {
   width: 100%;
-  height: var(--hud-h);
   padding: var(--hud-pad);
   pointer-events: auto;
-  display: grid;
-  grid-template-rows: auto auto;
-  align-content: start;
-  gap: 10px;
+  display: block;
 }
 
 .hudTopLeft-head .eyebrow {
@@ -99,19 +95,9 @@
   opacity: 0.75;
 }
 
-.hudTopLeft-title {
-  margin: 0;
-  font-size: clamp(28px, 4vw, 40px);
-  line-height: 1.1;
-  font-weight: 700;
-}
-
 .hudTopLeft-tabs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: inline-flex;
   flex-wrap: wrap;
-  margin-top: 8px;
 }
 
 .hudTopLeft-tabs .nav-link {
@@ -194,6 +180,7 @@
 
 .left-panel-view--player {
   min-height: 0;
+  overflow-y: auto;
 }
 
 @keyframes left-panel-enter {
@@ -255,9 +242,10 @@
 .map-shell-content-grid {
   flex: 1;
   min-height: 0;
+  height: 100%;
   display: grid;
   grid-template-columns: minmax(280px, var(--drawer-w));
-  align-items: start;
+  align-items: stretch;
   gap: var(--gap);
 }
 
@@ -337,8 +325,10 @@
 
 .drawerHost {
   width: min(100%, var(--drawer-w));
+  height: 100%;
   min-height: 0;
   pointer-events: none;
+  display: flex;
 }
 
 .drawerPanel {
@@ -349,6 +339,7 @@
   border-radius: 16px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   transform: translateX(-12px);
   opacity: 0;
   pointer-events: none;
@@ -397,11 +388,18 @@
 }
 
 .map-shell-drawer-body {
+  flex: 1;
   padding: 12px;
-  overflow: auto;
+  overflow: hidden;
   min-height: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+}
+
+.map-shell-drawer-body > .left-panel-view {
+  flex: 1;
+  min-height: 0;
 }
 
 .mapDrawer .server-card,
@@ -417,7 +415,7 @@
 }
 
 .map-shell .server-grid {
-  overflow: visible;
+  overflow-y: auto;
   padding-right: 0;
   gap: 8px;
 }
@@ -580,17 +578,15 @@
     width: 100%;
   }
 
-  .hudTopLeft-title {
-    font-size: 28px;
-  }
-
   .topRightHud {
     justify-content: flex-start;
   }
 
   .topRightStack {
-    top: calc(var(--hud-h) + var(--header-gap-y));
-    max-width: min(100%, var(--server-select-w));
+    position: static;
+    align-items: stretch;
+    max-width: 100%;
+    pointer-events: auto;
     gap: 10px;
   }
 }
