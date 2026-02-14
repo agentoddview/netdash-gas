@@ -2,9 +2,10 @@
   --pad: 12px;
   --gap: 12px;
   --rail-w: 56px;
-  --content-left-offset: 0px;
+  --content-left-offset: calc(var(--pad) + var(--rail-w) + var(--gap));
   --hud-w: 420px;
-  --hud-h: 176px;
+  --hud-h: 114px;
+  --subnav-h: 56px;
   --hud-pad: 18px;
   --server-select-w: 340px;
   --server-select-h: 86px;
@@ -12,7 +13,7 @@
   --hud-left: calc(var(--pad) + var(--rail-w) + var(--gap));
   --server-select-left: calc(var(--hud-left) + var(--hud-w) + var(--gap));
   --drawer-left: var(--hud-left);
-  --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap));
+  --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap));
   --drawer-max-w: min(var(--drawer-w), calc(100vw - var(--drawer-left) - var(--pad)));
   position: relative;
   width: 100vw;
@@ -29,16 +30,6 @@
   left: var(--content-left-offset);
   z-index: 0;
   transition: left 220ms ease;
-}
-
-.map-shell.map-shell--live-rail-open {
-  --rail-w: 392px;
-  --content-left-offset: 336px;
-}
-
-.map-shell.map-shell--live-rail-closed {
-  --rail-w: 56px;
-  --content-left-offset: 0px;
 }
 
 .map-shell-map .map-wrapper,
@@ -129,9 +120,7 @@
   width: 100%;
   height: var(--hud-h);
   padding: var(--hud-pad);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: block;
   pointer-events: auto;
 }
 
@@ -163,20 +152,34 @@
   font-weight: 700;
 }
 
-.hudTopLeft-tabs {
+.map-shell-subnav {
+  position: fixed;
+  top: calc(var(--pad) + var(--hud-h) + var(--gap));
+  left: var(--hud-left);
+  width: var(--drawer-max-w);
+  min-height: var(--subnav-h);
+  z-index: 50;
+  pointer-events: auto;
+  padding: 8px 12px;
   display: flex;
-  gap: 6px;
-  margin: 0;
-  flex-wrap: nowrap;
-  margin-top: auto;
+  align-items: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.hudTopLeft-tabs .nav-link {
+.map-shell-subnav-inner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-shell-subnav .nav-link {
   height: 36px;
   padding: 0 12px;
   border-radius: 10px;
   font-size: 13px;
   white-space: nowrap;
+  margin: 0;
 }
 
 .map-shell-server-select {
@@ -498,12 +501,13 @@
     --hud-w: calc(100vw - var(--hud-left) - var(--pad));
     --server-select-w: calc(100vw - var(--hud-left) - var(--pad));
     --drawer-w: calc(100vw - var(--drawer-left) - var(--pad));
-    --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--server-select-h) + var(--gap));
+    --content-left-offset: 0px;
+    --drawer-top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap) + var(--server-select-h) + var(--gap));
   }
 
   .map-shell-server-select {
     left: var(--hud-left);
-    top: calc(var(--pad) + var(--hud-h) + var(--gap));
+    top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--subnav-h) + var(--gap));
   }
 
   .topRightHud {
@@ -513,8 +517,7 @@
     max-width: calc(100vw - 2 * var(--pad));
   }
 
-  .map-shell.map-shell--live-rail-open {
-    --content-left-offset: 0px;
-    --rail-w: 56px;
+  .map-shell-subnav {
+    width: calc(100vw - var(--hud-left) - var(--pad));
   }
 }

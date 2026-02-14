@@ -4,6 +4,7 @@ import { Menu, X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
 import MapHudTopLeft from "./MapHudTopLeft";
+import DashboardSubNav from "./DashboardSubNav";
 import "./MapShell.css";
 
 type ActiveTab = "main" | "servers" | "players" | "statistics";
@@ -18,6 +19,7 @@ type MapShellProps = {
   styles?: string;
   serverSelect?: React.ReactNode;
   showServerSelect?: boolean;
+  showSubNav?: boolean;
   showLeftRailToggle?: boolean;
   leftOverlay?: React.ReactNode;
   topRightStats: {
@@ -43,6 +45,7 @@ const MapShell: React.FC<MapShellProps> = ({
   styles,
   serverSelect,
   showServerSelect = true,
+  showSubNav = true,
   showLeftRailToggle = true,
   leftOverlay,
   topRightStats,
@@ -85,6 +88,11 @@ const MapShell: React.FC<MapShellProps> = ({
         <div className="map-shell-top-left">
           <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
         </div>
+        {showSubNav ? (
+          <div className="map-shell-subnav map-shell-card">
+            <DashboardSubNav activeTab={activeTab} />
+          </div>
+        ) : null}
 
         {showServerSelect && serverSelect ? (
           <div className="map-shell-server-select map-shell-card">
