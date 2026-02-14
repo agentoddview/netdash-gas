@@ -51,6 +51,7 @@
 }
 
 .map-shell-overlay-container {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -132,7 +133,7 @@
 }
 
 .map-shell--has-panel-mode-row {
-  --header-gap-y: var(--gap);
+  --header-gap-y: 12px;
 }
 
 .map-shell-panel-mode-row {
@@ -283,7 +284,12 @@
 }
 
 .topRightHud {
-  width: 100%;
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 30;
+  width: auto;
+  max-width: min(100%, calc(100% - min(100%, var(--hud-w)) - var(--gap)));
   pointer-events: auto;
   display: flex;
   justify-content: flex-end;
@@ -546,6 +552,7 @@
 @media (max-width: 1080px) {
   .topRightHud {
     justify-content: flex-start;
+    max-width: min(100%, 560px);
   }
 
   .drawerHost {

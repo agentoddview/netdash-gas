@@ -91,6 +91,25 @@ const MapShell: React.FC<MapShellProps> = ({
               <div className="map-shell-panel-mode-row map-shell-card">{panelModeRow}</div>
             ) : null}
 
+            <div className="map-shell-content-grid">
+              <div className="drawerHost">
+                <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
+                  <div className="map-shell-drawer-header">
+                    <div>
+                      <p className="muted small">Sidebar</p>
+                      <h2>{drawerTitle}</h2>
+                    </div>
+                    {onCloseDrawer ? (
+                      <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
+                        <X size={16} />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="map-shell-drawer-body">{drawerContent}</div>
+                </aside>
+              </div>
+            </div>
+
             <div className="topRightHud">
               <div className="map-shell-card topRightStatCard">
                 <p className="muted small">Players Online</p>
@@ -162,25 +181,6 @@ const MapShell: React.FC<MapShellProps> = ({
                     </div>
                   ) : null}
                 </div>
-              </div>
-            </div>
-
-            <div className="map-shell-content-grid">
-              <div className="drawerHost">
-                <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
-                  <div className="map-shell-drawer-header">
-                    <div>
-                      <p className="muted small">Sidebar</p>
-                      <h2>{drawerTitle}</h2>
-                    </div>
-                    {onCloseDrawer ? (
-                      <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
-                        <X size={16} />
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="map-shell-drawer-body">{drawerContent}</div>
-                </aside>
               </div>
             </div>
           </div>
