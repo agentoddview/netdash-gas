@@ -19,6 +19,7 @@ export type LiveMapProps = {
   onExitFullscreen?: () => void;
   formatServerId?: (id: string) => string;
   followSelected?: boolean;
+  centerOnPlayerRequest?: { userId: number; nonce: number } | null;
   resizeKey?: number;
   hideToolbar?: boolean;
   controlsTopOffset?: number;
@@ -51,6 +52,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   onExitFullscreen,
   formatServerId,
   followSelected = false,
+  centerOnPlayerRequest = null,
   resizeKey,
   hideToolbar = false,
   controlsTopOffset = 0,
@@ -213,6 +215,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
           selectedUserId={highlightedPlayerId}
           onSelectUserId={handleSelectUserId}
           followSelected={followSelected}
+          centerOnUserRequest={centerOnPlayerRequest}
           dotRadius={dotRadius}
           zoomToCursor={zoomToCursor}
           mapRef={mapRef}

@@ -156,6 +156,7 @@ const DashboardPage: React.FC = () => {
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [panelMode, setPanelMode] = useState<PanelMode>("servers");
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
+  const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
@@ -371,6 +372,7 @@ const DashboardPage: React.FC = () => {
       setSelectedServerId(selectedPlayerContext.serverId);
     }
     applySelection("list", selectedPlayerContext.player.userId);
+    setCenterOnPlayerNonce((current) => current + 1);
   };
 
   const handleClearSelectedPlayer = () => {
@@ -488,6 +490,11 @@ const DashboardPage: React.FC = () => {
         highlightedPlayerId={highlightedPlayerId}
         onSelectPlayer={handleSelectPlayerFromMap}
         followSelected={selectionSource === "list"}
+        centerOnPlayerRequest={
+          selectedPlayerContext?.player
+            ? { userId: selectedPlayerContext.player.userId, nonce: centerOnPlayerNonce }
+            : null
+        }
         isFullscreen={isMapFullscreen}
         onToggleFullscreen={() => setIsMapFullscreen((v) => !v)}
         onExitFullscreen={() => setIsMapFullscreen(false)}

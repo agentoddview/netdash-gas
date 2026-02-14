@@ -38,6 +38,7 @@ export type LiveMapMaplibreProps = {
   selectedUserId: number | null;
   onSelectUserId: (userId: number | null) => void;
   followSelected?: boolean;
+  centerOnUserRequest?: { userId: number; nonce: number } | null;
   className?: string;
   dotRadius?: number;
   zoomToCursor?: boolean;
@@ -198,6 +199,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   selectedUserId,
   onSelectUserId,
   followSelected = false,
+  centerOnUserRequest = null,
   className,
   dotRadius = 6,
   zoomToCursor = true,
@@ -227,6 +229,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
   const hoverRef = useRef<HoverState | null>(null);
+  const handledCenterRequestRef = useRef<string | null>(null);
   const [hoverState, setHoverState] = useState<HoverState | null>(null);
   const playerByIdRef = useRef<Map<number, LiveMapPlayer>>(new Map());
   const featureCollectionRef = useRef<
@@ -571,6 +574,28 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
     return mapXYToLngLat(mapX, mapY, extent);
   }, [extent]);
+
+  const centerRequestUserId = centerOnUserRequest?.userId ?? null;
+  const centerRequestNonce = centerOnUserRequest?.nonce ?? null;
+
+  useEffect(() => {
+    if (centerRequestUserId === null || centerRequestNonce === null) return;
+    const requestKey = `${centerRequestUserId}:${centerRequestNonce}`;
+    if (handledCenterRequestRef.current === requestKey) return;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const coords = getPlayerCoords(centerRequestUserId);
+    if (!coords) return;
+    map.easeTo({ center: coords, duration: 600 });
+    handledCenterRequestRef.current = requestKey;
+  }, [
+    centerRequestUserId,
+    centerRequestNonce,
+    getPlayerCoords,
+    mapReady,
+    mapRef,
+    playerById,
+  ]);
 
   useEffect(() => {
     if (!followSelected || selectedUserId === null) return;
