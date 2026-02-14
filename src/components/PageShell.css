@@ -1,0 +1,18 @@
+:root {
+  --page-max-w: 100%;
+  --page-pad-x: clamp(16px, 3vw, 64px);
+  --page-pad-top: 32px;
+  --page-pad-bottom: 24px;
+  --header-gap-y: 12px;
+}
+
+.page-shell {
+  min-height: 100vh;
+  padding: var(--page-pad-top) var(--page-pad-x) var(--page-pad-bottom);
+  background: var(--bg);
+}
+
+.page-shell__container {
+  width: min(100%, var(--page-max-w));
+  margin-inline: auto;
+}

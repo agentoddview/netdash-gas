@@ -1,22 +1,11 @@
 .map-shell {
-  --pad: 12px;
   --gap: 12px;
-  --content-left-offset: 0px;
   --hud-w: 420px;
   --hud-h: 156px;
   --hud-pad: 18px;
-  --panel-mode-h: 0px;
-  --panel-mode-gap: 0px;
   --server-select-w: 340px;
   --server-select-h: 86px;
   --drawer-w: 420px;
-  --hud-left: var(--pad);
-  --server-select-left: calc(var(--hud-left) + var(--hud-w) + var(--gap));
-  --drawer-left: var(--hud-left);
-  --drawer-top: calc(
-    var(--pad) + var(--hud-h) + var(--gap) + var(--panel-mode-h) + var(--panel-mode-gap)
-  );
-  --drawer-max-w: min(var(--drawer-w), calc(100vw - var(--drawer-left) - var(--pad)));
   position: relative;
   width: 100vw;
   height: 100vh;
@@ -26,12 +15,8 @@
 
 .map-shell-map {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: var(--content-left-offset);
+  inset: 0;
   z-index: 0;
-  transition: left 220ms ease;
 }
 
 .map-shell-map .map-wrapper,
@@ -59,12 +44,34 @@
   pointer-events: none;
 }
 
+.map-shell-overlay-layout {
+  position: absolute;
+  inset: 0;
+  padding: var(--page-pad-top) var(--page-pad-x) var(--page-pad-bottom);
+}
+
+.map-shell-overlay-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--header-gap-y);
+}
+
+.map-shell-header-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, var(--hud-w)) minmax(240px, var(--server-select-w));
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--gap);
+}
+
+.map-shell-header-grid--single {
+  grid-template-columns: minmax(300px, var(--hud-w));
+  justify-content: start;
+}
+
 .map-shell-top-left {
-  position: fixed;
-  top: var(--pad);
-  left: var(--hud-left);
-  width: var(--hud-w);
-  z-index: 50;
+  width: min(100%, var(--hud-w));
   pointer-events: none;
 }
 
@@ -125,17 +132,12 @@
 }
 
 .map-shell--has-panel-mode-row {
-  --panel-mode-h: 54px;
-  --panel-mode-gap: var(--gap);
+  --header-gap-y: var(--gap);
 }
 
 .map-shell-panel-mode-row {
-  position: fixed;
-  top: calc(var(--pad) + var(--hud-h) + var(--gap));
-  left: var(--hud-left);
-  width: var(--drawer-max-w);
-  min-height: var(--panel-mode-h);
-  z-index: 50;
+  width: min(100%, var(--drawer-w));
+  min-height: 54px;
   pointer-events: auto;
   padding: 8px 12px;
   display: flex;
@@ -219,12 +221,9 @@
 }
 
 .map-shell-server-select {
-  position: fixed;
-  top: var(--pad);
-  left: var(--server-select-left);
-  width: var(--server-select-w);
+  width: min(100%, var(--server-select-w));
+  justify-self: end;
   min-height: var(--server-select-h);
-  z-index: 50;
   pointer-events: auto;
   padding: 14px;
   display: grid;
@@ -266,16 +265,31 @@
   background: rgba(255, 255, 255, 0.9);
 }
 
+.map-shell-content-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, var(--drawer-w));
+  align-items: start;
+  gap: var(--gap);
+}
+
+.map-shell--drawer-closed .map-shell-content-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.map-shell--drawer-closed .drawerHost {
+  display: none;
+}
+
 .topRightHud {
-  position: fixed;
-  top: var(--pad);
-  right: var(--pad);
-  z-index: 50;
+  width: 100%;
   pointer-events: auto;
   display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  max-width: calc(100vw - var(--pad) - var(--server-select-left) - var(--server-select-w) - 20px);
 }
 
 .topRightStatCard {
@@ -321,19 +335,16 @@
 }
 
 .drawerHost {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
+  width: min(100%, var(--drawer-w));
+  min-height: 0;
   pointer-events: none;
 }
 
 .drawerPanel {
-  position: fixed;
-  top: var(--drawer-top);
-  left: var(--drawer-left);
-  width: var(--drawer-max-w);
-  height: calc(100vh - var(--drawer-top) - var(--pad));
-  max-height: calc(100vh - var(--drawer-top) - var(--pad));
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
   border-radius: 16px;
   display: flex;
   flex-direction: column;
@@ -532,31 +543,42 @@
   }
 }
 
+@media (max-width: 1080px) {
+  .topRightHud {
+    justify-content: flex-start;
+  }
+
+  .drawerHost {
+    min-height: 320px;
+  }
+
+  .drawerPanel {
+    max-height: min(56vh, 540px);
+  }
+}
+
 @media (max-width: 900px) {
   .map-shell {
     --hud-pad: 14px;
-    --hud-w: calc(100vw - var(--hud-left) - var(--pad));
-    --server-select-w: calc(100vw - var(--hud-left) - var(--pad));
-    --drawer-w: calc(100vw - var(--drawer-left) - var(--pad));
-    --drawer-top: calc(
-      var(--pad) + var(--hud-h) + var(--gap) + var(--panel-mode-h) + var(--panel-mode-gap) + var(--server-select-h) + var(--gap)
-    );
+    --hud-w: min(100%, 520px);
+    --server-select-w: min(100%, 520px);
+    --drawer-w: min(100%, 520px);
   }
 
-  .map-shell-server-select {
-    left: var(--hud-left);
-    top: calc(var(--pad) + var(--hud-h) + var(--gap) + var(--panel-mode-h) + var(--panel-mode-gap));
+  .map-shell-overlay-layout {
+    padding-bottom: 16px;
   }
 
-  .topRightHud {
-    top: var(--pad);
-    right: var(--pad);
-    bottom: auto;
-    max-width: calc(100vw - 2 * var(--pad));
+  .map-shell-header-grid,
+  .map-shell-header-grid--single {
+    grid-template-columns: minmax(0, 1fr);
   }
 
+  .map-shell-top-left,
+  .map-shell-server-select,
   .map-shell-panel-mode-row {
-    width: calc(100vw - var(--hud-left) - var(--pad));
+    width: 100%;
+    justify-self: stretch;
   }
 
   .hudTopLeft-title {

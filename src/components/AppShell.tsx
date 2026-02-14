@@ -1,5 +1,6 @@
 import React from "react";
 import AppHeader, { type AppHeaderProps } from "./AppHeader";
+import PageShell from "./PageShell";
 
 type AppShellProps = {
   headerProps: AppHeaderProps;
@@ -9,11 +10,10 @@ type AppShellProps = {
 
 export const AppShell: React.FC<AppShellProps> = ({ headerProps, children, styles }) => {
   return (
-    <div className="dashboard">
-      {styles && <style>{styles}</style>}
+    <PageShell styles={styles}>
       <AppHeader {...headerProps} />
       <main className="app-main">{children}</main>
-    </div>
+    </PageShell>
   );
 };
 

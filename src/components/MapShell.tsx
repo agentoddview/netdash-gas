@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
 import MapHudTopLeft from "./MapHudTopLeft";
+import "./PageShell.css";
 import "./MapShell.css";
 
 type ActiveTab = "main" | "servers" | "players" | "statistics";
@@ -58,7 +59,7 @@ const MapShell: React.FC<MapShellProps> = ({
   const avatarFallback = useMemo(() => user?.username?.charAt(0)?.toUpperCase() ?? "?", [user?.username]);
   const rootClassName = `${className ? `map-shell ${className}` : "map-shell"} ${
     panelModeRow ? "map-shell--has-panel-mode-row" : ""
-  }`;
+  } ${drawerOpen ? "map-shell--drawer-open" : "map-shell--drawer-closed"}`;
 
   return (
     <div className={rootClassName}>
@@ -66,111 +67,123 @@ const MapShell: React.FC<MapShellProps> = ({
       <div className="map-shell-map">{children}</div>
 
       <div className="overlayLayer">
-        <div className="map-shell-top-left">
-          <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
-        </div>
-        {panelModeRow ? (
-          <div className="map-shell-panel-mode-row map-shell-card">{panelModeRow}</div>
-        ) : null}
-
-        {showServerSelect && serverSelect ? (
-          <div className="map-shell-server-select map-shell-card">
-            <span>Server</span>
-            <div className="map-shell-server-select-control">
-              {serverSelect}
-            </div>
-          </div>
-        ) : null}
-
-        <div className="topRightHud">
-          <div className="map-shell-card topRightStatCard">
-            <p className="muted small">Players Online</p>
-            <p className="topRightStatValue">{topRightStats.playersOnline}</p>
-          </div>
-          <div className="map-shell-card topRightStatCard">
-            <p className="muted small">Servers Online</p>
-            <p className="topRightStatValue">{topRightStats.serversOnline}</p>
-          </div>
-          <div className="map-shell-card topRightStatCard">
-            <p className="muted small">Last Updated</p>
-            <p className="topRightStatValue">{topRightStats.lastUpdated}</p>
-          </div>
-          <div className="map-shell-card topRightChipRow">
-            {showLiveDot ? (
-              <div className="status-chip">
-                <span className="dot" />
-                {liveLabel}
+        <div className="map-shell-overlay-layout">
+          <div className="page-shell__container map-shell-overlay-container">
+            <div
+              className={`map-shell-header-grid ${
+                showServerSelect && serverSelect ? "" : "map-shell-header-grid--single"
+              }`}
+            >
+              <div className="map-shell-top-left">
+                <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
               </div>
-            ) : null}
-            <div className="account-menu">
-              <button
-                className="account-trigger"
-                onClick={() => setMenuOpen((v) => !v)}
-                aria-haspopup="true"
-                aria-expanded={menuOpen}
-              >
-                {avatarSrc ? (
-                  <img src={avatarSrc} alt={`${user?.username} avatar`} className="account-avatar" />
-                ) : (
-                  <div className="avatar-fallback">{avatarFallback}</div>
-                )}
-                <span className="account-name">{user?.username}</span>
-              </button>
-              {menuOpen ? (
-                <div className="account-dropdown">
-                  <button className="account-item" onClick={toggleTheme}>
-                    {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-                  </button>
-                  {(user?.permissions.administration ?? 0) >= 6 ? (
-                    <button
-                      className="account-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        navigate("/admin/users");
-                      }}
-                    >
-                      Account Admin
-                    </button>
-                  ) : null}
-                  <button
-                    className="account-item"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate("/settings");
-                    }}
-                  >
-                    Settings
-                  </button>
-                  <button
-                    className="account-item"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void logout();
-                    }}
-                  >
-                    Log out
-                  </button>
+              {showServerSelect && serverSelect ? (
+                <div className="map-shell-server-select map-shell-card">
+                  <span>Server</span>
+                  <div className="map-shell-server-select-control">
+                    {serverSelect}
+                  </div>
                 </div>
               ) : null}
             </div>
-          </div>
-        </div>
 
-        <div className="drawerHost">
-          <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
-            <div className="map-shell-drawer-header">
-              <div>
-                <p className="muted small">Sidebar</p>
-                <h2>{drawerTitle}</h2>
+            {panelModeRow ? (
+              <div className="map-shell-panel-mode-row map-shell-card">{panelModeRow}</div>
+            ) : null}
+
+            <div className="topRightHud">
+              <div className="map-shell-card topRightStatCard">
+                <p className="muted small">Players Online</p>
+                <p className="topRightStatValue">{topRightStats.playersOnline}</p>
               </div>
-              {onCloseDrawer ? (
-                <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
-                  <X size={16} />
-                </button>
-              ) : null}
+              <div className="map-shell-card topRightStatCard">
+                <p className="muted small">Servers Online</p>
+                <p className="topRightStatValue">{topRightStats.serversOnline}</p>
+              </div>
+              <div className="map-shell-card topRightStatCard">
+                <p className="muted small">Last Updated</p>
+                <p className="topRightStatValue">{topRightStats.lastUpdated}</p>
+              </div>
+              <div className="map-shell-card topRightChipRow">
+                {showLiveDot ? (
+                  <div className="status-chip">
+                    <span className="dot" />
+                    {liveLabel}
+                  </div>
+                ) : null}
+                <div className="account-menu">
+                  <button
+                    className="account-trigger"
+                    onClick={() => setMenuOpen((v) => !v)}
+                    aria-haspopup="true"
+                    aria-expanded={menuOpen}
+                  >
+                    {avatarSrc ? (
+                      <img src={avatarSrc} alt={`${user?.username} avatar`} className="account-avatar" />
+                    ) : (
+                      <div className="avatar-fallback">{avatarFallback}</div>
+                    )}
+                    <span className="account-name">{user?.username}</span>
+                  </button>
+                  {menuOpen ? (
+                    <div className="account-dropdown">
+                      <button className="account-item" onClick={toggleTheme}>
+                        {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                      </button>
+                      {(user?.permissions.administration ?? 0) >= 6 ? (
+                        <button
+                          className="account-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            navigate("/admin/users");
+                          }}
+                        >
+                          Account Admin
+                        </button>
+                      ) : null}
+                      <button
+                        className="account-item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate("/settings");
+                        }}
+                      >
+                        Settings
+                      </button>
+                      <button
+                        className="account-item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void logout();
+                        }}
+                      >
+                        Log out
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
             </div>
-            <div className="map-shell-drawer-body">{drawerContent}</div>
-          </aside>
+
+            <div className="map-shell-content-grid">
+              <div className="drawerHost">
+                <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
+                  <div className="map-shell-drawer-header">
+                    <div>
+                      <p className="muted small">Sidebar</p>
+                      <h2>{drawerTitle}</h2>
+                    </div>
+                    {onCloseDrawer ? (
+                      <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
+                        <X size={16} />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="map-shell-drawer-body">{drawerContent}</div>
+                </aside>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
