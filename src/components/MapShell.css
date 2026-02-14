@@ -59,16 +59,7 @@
 }
 
 .map-shell-header-grid {
-  display: grid;
-  grid-template-columns: minmax(300px, var(--hud-w)) minmax(240px, var(--server-select-w));
-  justify-content: space-between;
-  align-items: start;
-  gap: var(--gap);
-}
-
-.map-shell-header-grid--single {
-  grid-template-columns: minmax(300px, var(--hud-w));
-  justify-content: start;
+  display: block;
 }
 
 .map-shell-top-left {
@@ -110,8 +101,8 @@
 
 .hudTopLeft-title {
   margin: 0;
-  font-size: 32px;
-  line-height: 1.08;
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.1;
   font-weight: 700;
 }
 
@@ -120,16 +111,11 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin: 0;
+  margin-top: 8px;
 }
 
 .hudTopLeft-tabs .nav-link {
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  font-size: 13px;
   white-space: nowrap;
-  margin: 0;
 }
 
 .map-shell--has-panel-mode-row {
@@ -223,7 +209,7 @@
 
 .map-shell-server-select {
   width: min(100%, var(--server-select-w));
-  justify-self: end;
+  max-width: 100%;
   min-height: var(--server-select-h);
   pointer-events: auto;
   padding: 14px;
@@ -283,13 +269,22 @@
   display: none;
 }
 
-.topRightHud {
+.topRightStack {
   position: absolute;
   top: 0;
   right: 0;
-  z-index: 30;
-  width: auto;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
   max-width: min(100%, calc(100% - min(100%, var(--hud-w)) - var(--gap)));
+  pointer-events: none;
+}
+
+.topRightHud {
+  width: auto;
+  max-width: 100%;
   pointer-events: auto;
   display: flex;
   justify-content: flex-end;
@@ -550,9 +545,12 @@
 }
 
 @media (max-width: 1080px) {
+  .topRightStack {
+    max-width: min(100%, 560px);
+  }
+
   .topRightHud {
     justify-content: flex-start;
-    max-width: min(100%, 560px);
   }
 
   .drawerHost {
@@ -576,24 +574,23 @@
     padding-bottom: 16px;
   }
 
-  .map-shell-header-grid,
-  .map-shell-header-grid--single {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .map-shell-top-left,
   .map-shell-server-select,
   .map-shell-panel-mode-row {
     width: 100%;
-    justify-self: stretch;
   }
 
   .hudTopLeft-title {
     font-size: 28px;
   }
 
-  .hudTopLeft-tabs .nav-link {
-    padding: 0 10px;
-    font-size: 12px;
+  .topRightHud {
+    justify-content: flex-start;
+  }
+
+  .topRightStack {
+    top: calc(var(--hud-h) + var(--header-gap-y));
+    max-width: min(100%, var(--server-select-w));
+    gap: 10px;
   }
 }

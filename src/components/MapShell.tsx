@@ -69,22 +69,10 @@ const MapShell: React.FC<MapShellProps> = ({
       <div className="overlayLayer">
         <div className="map-shell-overlay-layout">
           <div className="page-shell__container map-shell-overlay-container">
-            <div
-              className={`map-shell-header-grid ${
-                showServerSelect && serverSelect ? "" : "map-shell-header-grid--single"
-              }`}
-            >
+            <div className="map-shell-header-grid">
               <div className="map-shell-top-left">
                 <MapHudTopLeft activeTab={activeTab} title={title} eyebrow={eyebrow} />
               </div>
-              {showServerSelect && serverSelect ? (
-                <div className="map-shell-server-select map-shell-card">
-                  <span>Server</span>
-                  <div className="map-shell-server-select-control">
-                    {serverSelect}
-                  </div>
-                </div>
-              ) : null}
             </div>
 
             {panelModeRow ? (
@@ -110,78 +98,87 @@ const MapShell: React.FC<MapShellProps> = ({
               </div>
             </div>
 
-            <div className="topRightHud">
-              <div className="map-shell-card topRightStatCard">
-                <p className="muted small">Players Online</p>
-                <p className="topRightStatValue">{topRightStats.playersOnline}</p>
-              </div>
-              <div className="map-shell-card topRightStatCard">
-                <p className="muted small">Servers Online</p>
-                <p className="topRightStatValue">{topRightStats.serversOnline}</p>
-              </div>
-              <div className="map-shell-card topRightStatCard">
-                <p className="muted small">Last Updated</p>
-                <p className="topRightStatValue">{topRightStats.lastUpdated}</p>
-              </div>
-              <div className="map-shell-card topRightChipRow">
-                {showLiveDot ? (
-                  <div className="status-chip">
-                    <span className="dot" />
-                    {liveLabel}
-                  </div>
-                ) : null}
-                <div className="account-menu">
-                  <button
-                    className="account-trigger"
-                    onClick={() => setMenuOpen((v) => !v)}
-                    aria-haspopup="true"
-                    aria-expanded={menuOpen}
-                  >
-                    {avatarSrc ? (
-                      <img src={avatarSrc} alt={`${user?.username} avatar`} className="account-avatar" />
-                    ) : (
-                      <div className="avatar-fallback">{avatarFallback}</div>
-                    )}
-                    <span className="account-name">{user?.username}</span>
-                  </button>
-                  {menuOpen ? (
-                    <div className="account-dropdown">
-                      <button className="account-item" onClick={toggleTheme}>
-                        {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-                      </button>
-                      {(user?.permissions.administration ?? 0) >= 6 ? (
+            <div className="topRightStack">
+              <div className="topRightHud">
+                <div className="map-shell-card topRightStatCard">
+                  <p className="muted small">Players Online</p>
+                  <p className="topRightStatValue">{topRightStats.playersOnline}</p>
+                </div>
+                <div className="map-shell-card topRightStatCard">
+                  <p className="muted small">Servers Online</p>
+                  <p className="topRightStatValue">{topRightStats.serversOnline}</p>
+                </div>
+                <div className="map-shell-card topRightStatCard">
+                  <p className="muted small">Last Updated</p>
+                  <p className="topRightStatValue">{topRightStats.lastUpdated}</p>
+                </div>
+                <div className="map-shell-card topRightChipRow">
+                  {showLiveDot ? (
+                    <div className="status-chip">
+                      <span className="dot" />
+                      {liveLabel}
+                    </div>
+                  ) : null}
+                  <div className="account-menu">
+                    <button
+                      className="account-trigger"
+                      onClick={() => setMenuOpen((v) => !v)}
+                      aria-haspopup="true"
+                      aria-expanded={menuOpen}
+                    >
+                      {avatarSrc ? (
+                        <img src={avatarSrc} alt={`${user?.username} avatar`} className="account-avatar" />
+                      ) : (
+                        <div className="avatar-fallback">{avatarFallback}</div>
+                      )}
+                      <span className="account-name">{user?.username}</span>
+                    </button>
+                    {menuOpen ? (
+                      <div className="account-dropdown">
+                        <button className="account-item" onClick={toggleTheme}>
+                          {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                        </button>
+                        {(user?.permissions.administration ?? 0) >= 6 ? (
+                          <button
+                            className="account-item"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              navigate("/admin/users");
+                            }}
+                          >
+                            Account Admin
+                          </button>
+                        ) : null}
                         <button
                           className="account-item"
                           onClick={() => {
                             setMenuOpen(false);
-                            navigate("/admin/users");
+                            navigate("/settings");
                           }}
                         >
-                          Account Admin
+                          Settings
                         </button>
-                      ) : null}
-                      <button
-                        className="account-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          navigate("/settings");
-                        }}
-                      >
-                        Settings
-                      </button>
-                      <button
-                        className="account-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void logout();
-                        }}
-                      >
-                        Log out
-                      </button>
-                    </div>
-                  ) : null}
+                        <button
+                          className="account-item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void logout();
+                          }}
+                        >
+                          Log out
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </div>
+
+              {showServerSelect && serverSelect ? (
+                <div className="map-shell-server-select map-shell-card">
+                  <span>Server</span>
+                  <div className="map-shell-server-select-control">{serverSelect}</div>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
