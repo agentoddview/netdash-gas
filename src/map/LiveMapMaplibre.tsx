@@ -120,6 +120,8 @@ const MAX_TRACK_SEGMENTS = 3000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
 const NORMALIZED_MIN = -0.1;
 const NORMALIZED_MAX = 1.1;
+const EXTENT_KEY_PRECISION = 8;
+const STOPS_RANGE_EPSILON = 1e-9;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -285,6 +287,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   });
+  const stopsBuiltExtentKeyRef = useRef<string | null>(null);
+  const stopsBuildCountRef = useRef(0);
   const didLogWorldToLngLatSampleRef = useRef(false);
   const extentAspectRef = useRef(1);
   const { points: mapTrackPoints } = usePlayerTrack(serverId, selectedUserId);
@@ -538,6 +542,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     () => resolveStableWorldToMapLinear(worldToMapSamples),
     [worldToMapSamples]
   );
+  const extentReady = mapReady && extent !== null;
 
   const worldPointToLngLat = useCallback(
     (point: { x: number; z: number }): [number, number] | null => {
@@ -660,21 +665,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
   }, [mapReady, mapRef, trackFeatureCollection, extent]);
 
-  const stopsFeatureCollection = useMemo(() => {
-    if (!extent) {
-      return {
-        type: "FeatureCollection",
-        features: [],
-      } as GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>;
-    }
-    return buildStopsGeoJson((point) =>
-      worldToLngLat(point, extent, {
-        linear: null,
-        fallbackBounds: WORLD_BOUNDS,
-      })
-    );
-  }, [extent]);
-
   const devLogStopsSourceWrite = useCallback(
     (
       label: string,
@@ -705,15 +695,77 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   );
 
   useEffect(() => {
-    stopsFeatureCollectionRef.current = stopsFeatureCollection;
+    if (!extentReady || !extent) return;
+    const extentKey = [
+      extent.minLng.toFixed(EXTENT_KEY_PRECISION),
+      extent.maxLng.toFixed(EXTENT_KEY_PRECISION),
+      extent.minLat.toFixed(EXTENT_KEY_PRECISION),
+      extent.maxLat.toFixed(EXTENT_KEY_PRECISION),
+    ].join("|");
+
+    if (stopsBuiltExtentKeyRef.current === extentKey) return;
+
+    const previousExtentKey = stopsBuiltExtentKeyRef.current;
+    stopsBuiltExtentKeyRef.current = extentKey;
+    stopsBuildCountRef.current += 1;
+    const buildCount = stopsBuildCountRef.current;
+    if (import.meta.env.DEV && buildCount > 1) {
+      console.warn("[map] stops geojson rebuilt more than once", {
+        stackLabel: "extent-key-changed",
+        buildCount,
+        previousExtentKey,
+        nextExtentKey: extentKey,
+      });
+    }
+
+    const built = buildStopsGeoJson((point) =>
+      worldToLngLat(point, extent, {
+        linear: null,
+        fallbackBounds: WORLD_BOUNDS,
+      })
+    );
+
+    if (import.meta.env.DEV) {
+      console.debug("[map] stops geojson built", {
+        featureCount: built.features.length,
+        extent,
+        sample: built.features.slice(0, 3).map((feature) => ({
+          name: feature.properties.name,
+          coordinates: feature.geometry.coordinates,
+        })),
+      });
+    }
+
+    const hasOutOfRangeFeature = built.features.some((feature) => {
+      const [lng, lat] = feature.geometry.coordinates;
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return true;
+      return (
+        lng < extent.minLng - STOPS_RANGE_EPSILON ||
+        lng > extent.maxLng + STOPS_RANGE_EPSILON ||
+        lat < extent.minLat - STOPS_RANGE_EPSILON ||
+        lat > extent.maxLat + STOPS_RANGE_EPSILON
+      );
+    });
+    if (hasOutOfRangeFeature) {
+      console.error("[map] stop coordinates out of overlay extent; skipping setData", {
+        extent,
+        sample: built.features.slice(0, 3).map((feature) => ({
+          name: feature.properties.name,
+          coordinates: feature.geometry.coordinates,
+        })),
+      });
+      return;
+    }
+
+    stopsFeatureCollectionRef.current = built;
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const source = map.getSource(STOPS_SOURCE_ID) as GeoJSONSource | undefined;
     if (source) {
-      devLogStopsSourceWrite("effect:setData", stopsFeatureCollection);
-      source.setData(stopsFeatureCollection);
+      devLogStopsSourceWrite("effect:build:setData", built);
+      source.setData(built);
     }
-  }, [devLogStopsSourceWrite, mapReady, mapRef, stopsFeatureCollection]);
+  }, [devLogStopsSourceWrite, extentReady, extent, mapReady, mapRef]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -722,7 +774,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const sampleStop = stopsWorld[0];
     if (!sampleStop) return;
 
-    const stopLngLat = worldPointToLngLat({ x: sampleStop.x, z: sampleStop.z });
+    const stopLngLat = worldToLngLat(
+      { x: sampleStop.x, z: sampleStop.z },
+      extent,
+      {
+        linear: null,
+        fallbackBounds: WORLD_BOUNDS,
+      }
+    );
     if (!stopLngLat) return;
 
     const withinBounds = (lngLat: [number, number]) =>
