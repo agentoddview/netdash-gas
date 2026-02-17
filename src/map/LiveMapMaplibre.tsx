@@ -70,9 +70,15 @@ type PlayerTrackFeatureCollection = GeoJSON.FeatureCollection<
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 const withBase = (path: string) => `${BASE_URL.replace(/\/?$/, "/")}${path.replace(/^\//, "")}`;
-const MAP_IMAGE_URL = withBase("map/generated/base_low.png");
-const MAP_IMAGE_MID_URL = withBase("map/generated/base_mid.png");
-const MAP_IMAGE_HI_URL = (id: string) => withBase(`map/generated/base_hi_${id}.png`);
+const MAP_ASSET_VERSION = (import.meta.env.VITE_MAP_ASSET_VERSION ?? "").trim();
+const withMapVersion = (url: string) => {
+  if (!MAP_ASSET_VERSION) return url;
+  const joiner = url.includes("?") ? "&" : "?";
+  return `${url}${joiner}v=${encodeURIComponent(MAP_ASSET_VERSION)}`;
+};
+const MAP_IMAGE_URL = withMapVersion(withBase("map/generated/base_low.png"));
+const MAP_IMAGE_MID_URL = withMapVersion(withBase("map/generated/base_mid.png"));
+const MAP_IMAGE_HI_URL = (id: string) => withMapVersion(withBase(`map/generated/base_hi_${id}.png`));
 const FALLBACK_IMAGE_SIZE = { w: 15469, h: 9504 };
 const HALF_WIDTH_LNG = 0.05;
 const DEG2RAD = Math.PI / 180;
