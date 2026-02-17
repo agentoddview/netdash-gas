@@ -84,7 +84,17 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
     : String(player.vehicle);
   const prettyBusName = stripLeadingBusWord(prettifyBusName(player?.bus));
   const busValue = prettyBusName ?? "N/A";
-  const busImageSrc = getBusImageSrc(player?.bus ?? null);
+  const normalizeBusLookupKey = useCallback((value: string) => {
+    const trimmed = value.trim().toLowerCase();
+    return trimmed
+      .replace(/\s+ad$/i, "")
+      .replace(/\s+ad\b/i, "")
+      .replace(/[\/:()]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }, []);
+  const busLookupKey = player?.bus ? normalizeBusLookupKey(player.bus) : null;
+  const busImageSrc = getBusImageSrc(busLookupKey ?? player?.bus ?? null);
   const busWatermarkLabel = busValue === "N/A" ? "Unknown Bus" : busValue;
   const roleValue = hasValue(player?.team) ? player?.team?.trim() : hasValue(player?.role) ? player?.role?.trim() : "N/A";
   const rankValue = hasValue(player?.rank) ? player?.rank?.trim() : "N/A";
@@ -132,6 +142,16 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (!player?.bus) return;
+    if (busImageSrc) return;
+    console.debug("[bus] image missing", {
+      raw: player.bus,
+      normalized: busLookupKey,
+    });
+  }, [busImageSrc, busLookupKey, player?.bus]);
+
   const rootClassName =
     theme === "light" ? "live-player-menu live-player-menu--light" : "live-player-menu live-player-menu--dark";
 
@@ -177,18 +197,20 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             </p>
           </div>
         ) : (
-          <>
-            <section className="busHero" aria-label="Bus photo preview">
-              {busImageSrc ? (
-                <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
-              ) : (
-                <div className="busHeroPlaceholder">No bus image</div>
-              )}
-              <div className="busHeroWatermark" title={busWatermarkLabel}>
-                <Bus size={13} className="busHeroWatermarkIcon" />
-                <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
-              </div>
-            </section>
+          <div className="live-player-menu__scroll-content">
+            <div className="live-player-menu__scroll-surface">
+              <section className="busHero busHero--sticky" aria-label="Bus photo preview">
+                {busImageSrc ? (
+                  <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
+                ) : (
+                  <div className="busHeroPlaceholder">No bus image</div>
+                )}
+                <div className="busHeroWatermark" title={busWatermarkLabel}>
+                  <Bus size={13} className="busHeroWatermarkIcon" />
+                  <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
+                </div>
+              </section>
+            </div>
 
             <section className="live-player-menu__hero">
               <div className="live-player-menu__profile">
@@ -269,10 +291,10 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
                 </button>
               ) : null}
             </section>
-          </>
+          </div>
         )}
 
-        <footer className="live-player-menu__footer">
+        <footer className="live-player-menu__footer live-player-menu__scroll-footer">
           <button
             type="button"
             className="live-player-menu__view-btn"
