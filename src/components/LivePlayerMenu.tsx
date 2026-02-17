@@ -168,119 +168,121 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
         ) : null}
       </header>
 
-      {!player ? (
-        <div className="live-player-menu__empty">
-          <p className="live-player-menu__empty-title">Select a player on the map to view details</p>
-          <p className="live-player-menu__empty-copy">
-            Click a map dot or any player row to open route, vehicle, location, and live stats.
-          </p>
-        </div>
-      ) : (
-        <>
-          <section className="busHero" aria-label="Bus photo preview">
-            {busImageSrc ? (
-              <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
-            ) : (
-              <div className="busHeroPlaceholder">No bus image</div>
-            )}
-            <div className="busHeroWatermark" title={busWatermarkLabel}>
-              <Bus size={13} className="busHeroWatermarkIcon" />
-              <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
-            </div>
-          </section>
+      <div className="live-player-menu__scroll">
+        {!player ? (
+          <div className="live-player-menu__empty">
+            <p className="live-player-menu__empty-title">Select a player on the map to view details</p>
+            <p className="live-player-menu__empty-copy">
+              Click a map dot or any player row to open route, vehicle, location, and live stats.
+            </p>
+          </div>
+        ) : (
+          <>
+            <section className="busHero" aria-label="Bus photo preview">
+              {busImageSrc ? (
+                <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
+              ) : (
+                <div className="busHeroPlaceholder">No bus image</div>
+              )}
+              <div className="busHeroWatermark" title={busWatermarkLabel}>
+                <Bus size={13} className="busHeroWatermarkIcon" />
+                <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
+              </div>
+            </section>
 
-          <section className="live-player-menu__hero">
-            <div className="live-player-menu__profile">
-              <Avatar
-                src={avatarUrl}
-                alt={`${player.username} avatar`}
-                className={`live-player-menu__avatar${avatarLoading ? " live-player-menu__avatar--loading" : ""}`}
-              />
-              <div className="live-player-menu__name-wrap">
-                <p className="live-player-menu__name" style={profileNameColor ? { color: profileNameColor } : undefined}>
-                  {player.displayName || player.username}
+            <section className="live-player-menu__hero">
+              <div className="live-player-menu__profile">
+                <Avatar
+                  src={avatarUrl}
+                  alt={`${player.username} avatar`}
+                  className={`live-player-menu__avatar${avatarLoading ? " live-player-menu__avatar--loading" : ""}`}
+                />
+                <div className="live-player-menu__name-wrap">
+                  <p className="live-player-menu__name" style={profileNameColor ? { color: profileNameColor } : undefined}>
+                    {player.displayName || player.username}
+                  </p>
+                  <p className="live-player-menu__username">@{player.username}</p>
+                </div>
+              </div>
+              <div className="live-player-menu__badges">
+                <span className="live-player-menu__badge">Server {serverLabel || serverId || "N/A"}</span>
+                <span className="live-player-menu__badge">Stop {stopCodeValue}</span>
+              </div>
+            </section>
+
+            <section className="live-player-menu__tile-grid">
+              <article className="live-player-menu__tile live-player-menu__tile--wide">
+                <p className="live-player-menu__tile-label">Route</p>
+                <p className="live-player-menu__tile-value">{routeCodeValue}</p>
+                <p className="live-player-menu__tile-subtle">Status: {serviceStatus}</p>
+              </article>
+              <article className="live-player-menu__tile live-player-menu__tile--wide">
+                <p className="live-player-menu__tile-label">Vehicle / Bus</p>
+                <p className="live-player-menu__tile-value">{busValue}</p>
+                <p className="live-player-menu__tile-subtle">Vehicle {vehicleValue}</p>
+              </article>
+            </section>
+
+            <section className="live-player-menu__stats-grid">
+              <article className="live-player-menu__tile">
+                <p className="live-player-menu__tile-label">Speed</p>
+                <p className="live-player-menu__tile-value">
+                  {currentSpeed === null ? "N/A" : `${Math.round(currentSpeed)} mph`}
                 </p>
-                <p className="live-player-menu__username">@{player.username}</p>
+              </article>
+              <article className="live-player-menu__tile">
+                <p className="live-player-menu__tile-label">Miles</p>
+                <p className="live-player-menu__tile-value">{formatMiles(milesValue)}</p>
+              </article>
+              <article className="live-player-menu__tile">
+                <p className="live-player-menu__tile-label">Cash</p>
+                <p className="live-player-menu__tile-value">{formatCash(player.cash)}</p>
+              </article>
+              <article className="live-player-menu__tile">
+                <p className="live-player-menu__tile-label">Role / Rank</p>
+                <p className="live-player-menu__tile-value">{roleValue}</p>
+                <p className="live-player-menu__tile-subtle">Rank {rankValue}</p>
+              </article>
+            </section>
+
+            <section className="live-player-menu__position-card">
+              <div className="live-player-menu__position-left">
+                <p className="live-player-menu__position-label">
+                  <MapPin size={14} />
+                  Bus Position
+                </p>
+                <div className="live-player-menu__position-values">
+                  <p className="live-player-menu__position-row">Map: {mapXPercent} / {mapYPercent}</p>
+                  <p className="live-player-menu__position-row">World: {worldXValue}, {worldZValue}</p>
+                </div>
               </div>
-            </div>
-            <div className="live-player-menu__badges">
-              <span className="live-player-menu__badge">Server {serverLabel || serverId || "N/A"}</span>
-              <span className="live-player-menu__badge">Stop {stopCodeValue}</span>
-            </div>
-          </section>
+              {onCenterOnMap ? (
+                <button
+                  type="button"
+                  className="live-player-menu__ghost-btn live-player-menu__ghost-btn--position"
+                  onClick={onCenterOnMap}
+                  disabled={!hasMapCoordinates}
+                  title={!hasMapCoordinates ? "No map coordinates available" : "Center on map"}
+                >
+                  <Crosshair size={14} />
+                  Center on Map
+                </button>
+              ) : null}
+            </section>
+          </>
+        )}
 
-          <section className="live-player-menu__tile-grid">
-            <article className="live-player-menu__tile live-player-menu__tile--wide">
-              <p className="live-player-menu__tile-label">Route</p>
-              <p className="live-player-menu__tile-value">{routeCodeValue}</p>
-              <p className="live-player-menu__tile-subtle">Status: {serviceStatus}</p>
-            </article>
-            <article className="live-player-menu__tile live-player-menu__tile--wide">
-              <p className="live-player-menu__tile-label">Vehicle / Bus</p>
-              <p className="live-player-menu__tile-value">{busValue}</p>
-              <p className="live-player-menu__tile-subtle">Vehicle {vehicleValue}</p>
-            </article>
-          </section>
-
-          <section className="live-player-menu__stats-grid">
-            <article className="live-player-menu__tile">
-              <p className="live-player-menu__tile-label">Speed</p>
-              <p className="live-player-menu__tile-value">
-                {currentSpeed === null ? "N/A" : `${Math.round(currentSpeed)} mph`}
-              </p>
-            </article>
-            <article className="live-player-menu__tile">
-              <p className="live-player-menu__tile-label">Miles</p>
-              <p className="live-player-menu__tile-value">{formatMiles(milesValue)}</p>
-            </article>
-            <article className="live-player-menu__tile">
-              <p className="live-player-menu__tile-label">Cash</p>
-              <p className="live-player-menu__tile-value">{formatCash(player.cash)}</p>
-            </article>
-            <article className="live-player-menu__tile">
-              <p className="live-player-menu__tile-label">Role / Rank</p>
-              <p className="live-player-menu__tile-value">{roleValue}</p>
-              <p className="live-player-menu__tile-subtle">Rank {rankValue}</p>
-            </article>
-          </section>
-
-          <section className="live-player-menu__position-card">
-            <div className="live-player-menu__position-left">
-              <p className="live-player-menu__position-label">
-                <MapPin size={14} />
-                Bus Position
-              </p>
-              <div className="live-player-menu__position-values">
-                <p className="live-player-menu__position-row">Map: {mapXPercent} / {mapYPercent}</p>
-                <p className="live-player-menu__position-row">World: {worldXValue}, {worldZValue}</p>
-              </div>
-            </div>
-            {onCenterOnMap ? (
-              <button
-                type="button"
-                className="live-player-menu__ghost-btn live-player-menu__ghost-btn--position"
-                onClick={onCenterOnMap}
-                disabled={!hasMapCoordinates}
-                title={!hasMapCoordinates ? "No map coordinates available" : "Center on map"}
-              >
-                <Crosshair size={14} />
-                Center on Map
-              </button>
-            ) : null}
-          </section>
-        </>
-      )}
-
-      <footer className="live-player-menu__footer">
-        <button
-          type="button"
-          className="live-player-menu__view-btn"
-          onClick={onViewPage}
-          disabled={!player}
-        >
-          View Page
-        </button>
-      </footer>
+        <footer className="live-player-menu__footer">
+          <button
+            type="button"
+            className="live-player-menu__view-btn"
+            onClick={onViewPage}
+            disabled={!player}
+          >
+            View Page
+          </button>
+        </footer>
+      </div>
     </section>
   );
 };
