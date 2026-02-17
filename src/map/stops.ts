@@ -15,8 +15,8 @@ export type StopFeatureProperties = {
   routesText: string;
 };
 
-export const STOPS_SOURCE_ID = "netdash-stops";
-export const STOPS_LAYER_ID = "netdash-stops-circles";
+export const STOPS_SOURCE_ID = "netdash-stops-src";
+export const STOPS_LAYER_ID = "netdash-stops-layer";
 
 export const stopsWorld = stopsData as Stop[];
 

@@ -22,7 +22,6 @@ import {
   buildStopsGeoJson,
   type StopFeatureProperties,
   stopsWorld,
-  stopsWorldBounds,
 } from "./stops";
 
 export type LiveMapPlayer = {
@@ -544,7 +543,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (!extent) return null;
       return worldToLngLat(point, extent, {
         linear: worldToMapLinear,
-        fallbackBounds: stopsWorldBounds,
       });
     },
     [extent, worldToMapLinear]
@@ -661,9 +659,47 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
   }, [mapReady, mapRef, trackFeatureCollection, extent]);
 
-  const stopsFeatureCollection = useMemo(
-    () => buildStopsGeoJson((point) => worldPointToLngLat(point)),
-    [worldPointToLngLat]
+  const stopsFeatureCollection = useMemo(() => {
+    if (!extent || !worldToMapLinear) {
+      return {
+        type: "FeatureCollection",
+        features: [],
+      } as GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>;
+    }
+    return buildStopsGeoJson((point) =>
+      worldToLngLat(point, extent, {
+        linear: worldToMapLinear,
+      })
+    );
+  }, [extent, worldToMapLinear]);
+
+  const devLogStopsSourceWrite = useCallback(
+    (
+      label: string,
+      data: GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
+    ) => {
+      if (!import.meta.env.DEV) return;
+      const sample = data.features.slice(0, 5).map((feature) => ({
+        name: feature.properties.name,
+        coordinates: feature.geometry.coordinates,
+      }));
+      console.debug(`[map] stops source write: ${label}`, {
+        sourceId: STOPS_SOURCE_ID,
+        layerId: STOPS_LAYER_ID,
+        sample,
+      });
+      const hasSuspiciousCoordinate = sample.some((entry) => {
+        const [lng, lat] = entry.coordinates;
+        return Math.abs(lng) > 1000 || Math.abs(lat) > 1000;
+      });
+      if (hasSuspiciousCoordinate) {
+        console.error(
+          "[map] Stops coordinates look like world coords / double-transform",
+          { label, sample }
+        );
+      }
+    },
+    []
   );
 
   useEffect(() => {
@@ -672,9 +708,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (!map || !mapReady) return;
     const source = map.getSource(STOPS_SOURCE_ID) as GeoJSONSource | undefined;
     if (source) {
+      devLogStopsSourceWrite("effect:setData", stopsFeatureCollection);
       source.setData(stopsFeatureCollection);
     }
-  }, [mapReady, mapRef, stopsFeatureCollection]);
+  }, [devLogStopsSourceWrite, mapReady, mapRef, stopsFeatureCollection]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -735,7 +772,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           : null,
       transform: {
         linear: worldToMapLinear,
-        fallbackWorldBounds: stopsWorldBounds,
       },
       mapBounds: extent,
     });
@@ -1239,9 +1275,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       });
 
       const existingStopsSource = map.getSource(STOPS_SOURCE_ID) as GeoJSONSource | undefined;
-      if (existingStopsSource) {
-        existingStopsSource.setData(stopsFeatureCollectionRef.current);
-      } else {
+      if (!existingStopsSource) {
+        devLogStopsSourceWrite("load:addSource", stopsFeatureCollectionRef.current);
         map.addSource(STOPS_SOURCE_ID, {
           type: "geojson",
           data: stopsFeatureCollectionRef.current,
@@ -1402,6 +1437,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     mapRef,
     updateHoverState,
     updateStopHoverState,
+    devLogStopsSourceWrite,
     defaultViewRef,
     boundsRef,
     extent,
