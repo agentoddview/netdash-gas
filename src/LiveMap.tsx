@@ -27,6 +27,7 @@ export type LiveMapProps = {
 
 const DOT_SIZE_KEY = "net-dashboard.dotSize";
 const ZOOM_TO_CURSOR_KEY = "net-dashboard.zoomToCursor";
+const SHOW_STOPS_KEY = "net-dashboard.showStops";
 
 const DOT_SIZE_MAP: Record<DotSize, number> = {
   small: 5,
@@ -60,6 +61,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   const [dotSize, setDotSize] = useState<DotSize>("medium");
   const [showSettings, setShowSettings] = useState(false);
   const [zoomToCursor, setZoomToCursor] = useState(true);
+  const [showStops, setShowStops] = useState(true);
   const mapRef = useRef<MapLibreMap | null>(null);
   const defaultViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
   const boundsRef = useRef<maplibregl.LngLatBoundsLike | null>(null);
@@ -79,6 +81,9 @@ const LiveMap: React.FC<LiveMapProps> = ({
       const savedZoomToCursor = localStorage.getItem(ZOOM_TO_CURSOR_KEY);
       if (savedZoomToCursor === "true") setZoomToCursor(true);
       if (savedZoomToCursor === "false") setZoomToCursor(false);
+      const savedShowStops = localStorage.getItem(SHOW_STOPS_KEY);
+      if (savedShowStops === "true") setShowStops(true);
+      if (savedShowStops === "false") setShowStops(false);
     } catch {
       // ignore storage errors
     }
@@ -88,10 +93,11 @@ const LiveMap: React.FC<LiveMapProps> = ({
     try {
       localStorage.setItem(DOT_SIZE_KEY, dotSize);
       localStorage.setItem(ZOOM_TO_CURSOR_KEY, String(zoomToCursor));
+      localStorage.setItem(SHOW_STOPS_KEY, String(showStops));
     } catch {
       // ignore storage errors
     }
-  }, [dotSize, zoomToCursor]);
+  }, [dotSize, showStops, zoomToCursor]);
 
   const currentServer = servers.find((s) => s.serverId === selectedServerId) || servers[0];
   const playersWithPos =
@@ -218,6 +224,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
           centerOnUserRequest={centerOnPlayerRequest}
           dotRadius={dotRadius}
           zoomToCursor={zoomToCursor}
+          showStops={showStops}
           mapRef={mapRef}
           defaultViewRef={defaultViewRef}
           boundsRef={boundsRef}
@@ -271,6 +278,16 @@ const LiveMap: React.FC<LiveMapProps> = ({
                   <option value="medium">Medium</option>
                   <option value="large">Large</option>
                 </select>
+              </div>
+              <div className="map-settings-row">
+                <span>Stops</span>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={showStops}
+                    onChange={(e) => setShowStops(e.target.checked)}
+                  />
+                </label>
               </div>
             </div>
           )}

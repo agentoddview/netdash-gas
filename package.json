@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "gen:stops": "tsx tools/parseStopsFromLua.ts",
     "prebuild": "node scripts/generateMapImages.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
@@ -32,6 +33,7 @@
     "sharp": "^0.34.5",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
+    "tsx": "^4.20.6",
     "vite": "npm:rolldown-vite@7.2.5"
   },
   "overrides": {
