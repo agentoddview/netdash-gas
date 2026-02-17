@@ -39,6 +39,11 @@ const formatMapPercent = (value: number | null | undefined) => {
   return `${Math.round(value * 100)}%`;
 };
 
+const stripLeadingBusWord = (value: string | null | undefined): string | null => {
+  if (typeof value !== "string" || value.trim().length === 0) return null;
+  return value.trim().replace(/^bus\s+/i, "");
+};
+
 export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   player,
   serverId,
@@ -77,7 +82,8 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   const vehicleValue = player?.vehicle === null || player?.vehicle === undefined || player.vehicle === ""
     ? "N/A"
     : String(player.vehicle);
-  const busValue = prettifyBusName(player?.bus) ?? "N/A";
+  const prettyBusName = stripLeadingBusWord(prettifyBusName(player?.bus));
+  const busValue = prettyBusName ?? "N/A";
   const busImageSrc = getBusImageSrc(player?.bus ?? null);
   const busWatermarkLabel = busValue === "N/A" ? "Unknown Bus" : busValue;
   const roleValue = hasValue(player?.team) ? player?.team?.trim() : hasValue(player?.role) ? player?.role?.trim() : "N/A";
@@ -171,6 +177,18 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
         </div>
       ) : (
         <>
+          <section className="busHero" aria-label="Bus photo preview">
+            {busImageSrc ? (
+              <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
+            ) : (
+              <div className="busHeroPlaceholder">No bus image</div>
+            )}
+            <div className="busHeroWatermark" title={busWatermarkLabel}>
+              <Bus size={13} className="busHeroWatermarkIcon" />
+              <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
+            </div>
+          </section>
+
           <section className="live-player-menu__hero">
             <div className="live-player-menu__profile">
               <Avatar
@@ -199,21 +217,9 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             </article>
             <article className="live-player-menu__tile live-player-menu__tile--wide">
               <p className="live-player-menu__tile-label">Vehicle / Bus</p>
-              <p className="live-player-menu__tile-value">Bus {busValue}</p>
+              <p className="live-player-menu__tile-value">{busValue}</p>
               <p className="live-player-menu__tile-subtle">Vehicle {vehicleValue}</p>
             </article>
-          </section>
-
-          <section className="busHero" aria-label="Bus photo preview">
-            {busImageSrc ? (
-              <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
-            ) : (
-              <div className="busHeroPlaceholder">No bus image</div>
-            )}
-            <div className="busHeroWatermark" title={busWatermarkLabel}>
-              <Bus size={13} className="busHeroWatermarkIcon" />
-              <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
-            </div>
           </section>
 
           <section className="live-player-menu__stats-grid">
