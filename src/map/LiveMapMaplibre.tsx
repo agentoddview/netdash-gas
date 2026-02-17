@@ -118,6 +118,8 @@ const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
 const MAX_TRACK_SEGMENTS = 3000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
+const NORMALIZED_MIN = -0.1;
+const NORMALIZED_MAX = 1.1;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -129,6 +131,9 @@ function mercatorYFromLat(latDeg: number) {
 function latFromMercatorY(y: number) {
   return (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 }
+
+const isLikelyNormalizedCoord = (value: number) =>
+  Number.isFinite(value) && value >= NORMALIZED_MIN && value <= NORMALIZED_MAX;
 
 function computeAspectCorrectImageCoords(opts: {
   centerLng: number;
@@ -521,6 +526,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       ) {
         continue;
       }
+      if (!isLikelyNormalizedCoord(mapX) || !isLikelyNormalizedCoord(mapY)) {
+        continue;
+      }
       samples.push({ worldX, worldZ, mapX, mapY });
     }
     return samples;
@@ -557,8 +565,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         if (
           typeof mapX === "number" &&
           typeof mapY === "number" &&
-          Number.isFinite(mapX) &&
-          Number.isFinite(mapY)
+          isLikelyNormalizedCoord(mapX) &&
+          isLikelyNormalizedCoord(mapY)
         ) {
           coords = worldPointToLngLat({ x: mapX, z: mapY });
         } else if (
@@ -690,8 +698,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (
         typeof mapX !== "number" ||
         typeof mapY !== "number" ||
-        !Number.isFinite(mapX) ||
-        !Number.isFinite(mapY)
+        !isLikelyNormalizedCoord(mapX) ||
+        !isLikelyNormalizedCoord(mapY)
       ) {
         return false;
       }
@@ -784,8 +792,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (
       typeof mapX === "number" &&
       typeof mapY === "number" &&
-      Number.isFinite(mapX) &&
-      Number.isFinite(mapY)
+      isLikelyNormalizedCoord(mapX) &&
+      isLikelyNormalizedCoord(mapY)
     ) {
       return worldPointToLngLat({ x: mapX, z: mapY });
     }
