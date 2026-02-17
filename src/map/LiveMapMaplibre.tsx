@@ -94,6 +94,7 @@ type OverlayCoordSpace = "normalized" | "lnglat";
 
 type StopsBuildDepsSnapshot = {
   extentKey: string;
+  linearKey: string;
   extentReady: boolean;
   mapReady: boolean;
   mapInstanceId: number;
@@ -237,6 +238,16 @@ const getOverlayCoordSpace = (extent: Extent): OverlayCoordSpace => {
     extent.minLat >= COORD_ASSERT_MIN &&
     extent.maxLat <= COORD_ASSERT_MAX;
   return looksNormalizedLng && looksNormalizedLat ? "normalized" : "lnglat";
+};
+
+const formatLinearKey = (linear: WorldToMapLinear | null) => {
+  if (!linear) return "none";
+  return [
+    linear.xScale.toFixed(8),
+    linear.xOffset.toFixed(8),
+    linear.zScale.toFixed(8),
+    linear.zOffset.toFixed(8),
+  ].join("|");
 };
 
 const buildBaseStyle = (background: string): StyleSpecification => ({
@@ -820,17 +831,20 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       typeof window !== "undefined" ? window.location.pathname : "unknown";
     const pageContext = pagePath.startsWith("/servers/") ? "server-detail" : "dashboard";
     const overlayCoordSpace = getOverlayCoordSpace(extent);
+    const linearKey = formatLinearKey(worldToMapLinear);
     const extentKey = [
       extent.minLng.toFixed(EXTENT_KEY_PRECISION),
       extent.maxLng.toFixed(EXTENT_KEY_PRECISION),
       extent.minLat.toFixed(EXTENT_KEY_PRECISION),
       extent.maxLat.toFixed(EXTENT_KEY_PRECISION),
     ].join("|");
+    const stopsBuildKey = extentKey;
 
-    if (stopsBuiltExtentKeyRef.current === extentKey) return;
+    if (stopsBuiltExtentKeyRef.current === stopsBuildKey) return;
 
     const nextDepsSnapshot: StopsBuildDepsSnapshot = {
       extentKey,
+      linearKey,
       extentReady,
       mapReady,
       mapInstanceId: mapInstanceIdRef.current,
@@ -846,7 +860,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     stopsBuildDepsRef.current = nextDepsSnapshot;
 
     const previousExtentKey = stopsBuiltExtentKeyRef.current;
-    stopsBuiltExtentKeyRef.current = extentKey;
+    stopsBuiltExtentKeyRef.current = stopsBuildKey;
     stopsBuildCountRef.current += 1;
     const buildCount = stopsBuildCountRef.current;
     if (import.meta.env.DEV && buildCount > 1) {
@@ -870,6 +884,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         extent,
         overlayCoordSpace,
         worldToMapLinearPresent: worldToMapLinear !== null,
+        linearKey,
       });
     }
 
@@ -1008,9 +1023,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             }
           : null,
       transform: {
-        linear: worldToMapLinear,
+        linear: null,
         fallbackBounds: WORLD_BOUNDS,
       },
+      worldToMapLinearPresent: worldToMapLinear !== null,
       mapBounds: extent,
     });
     didLogWorldToLngLatSampleRef.current = true;
@@ -1249,6 +1265,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     });
     mapRef.current = map;
     mapInstanceIdRef.current += 1;
+    stopsFeatureCollectionRef.current = {
+      type: "FeatureCollection",
+      features: [],
+    };
     stopsBuiltExtentKeyRef.current = null;
     stopsBuildCountRef.current = 0;
     stopsBuildDepsRef.current = null;

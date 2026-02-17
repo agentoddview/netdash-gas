@@ -163,7 +163,7 @@ export const worldToMapXY = (
   const spanX = Math.max(1e-6, resolvedBounds.maxX - resolvedBounds.minX);
   const spanZ = Math.max(1e-6, resolvedBounds.maxZ - resolvedBounds.minZ);
   const mappedX = (point.x - resolvedBounds.minX) / spanX;
-  const mappedY = 1 - (point.z - resolvedBounds.minZ) / spanZ;
+  const mappedY = (point.z - resolvedBounds.minZ) / spanZ;
   return [clamp01(mappedX), clamp01(mappedY)];
 };
 
