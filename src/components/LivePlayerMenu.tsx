@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, Crosshair, X } from "lucide-react";
+import { Bus, Check, Copy, Crosshair, MapPin, X } from "lucide-react";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { useAvatar } from "../hooks/useAvatar";
@@ -32,6 +32,11 @@ const formatCoord = (value: number | null | undefined, digits: number) => {
 const formatMiles = (value: number | null | undefined) => {
   if (typeof value !== "number" || !Number.isFinite(value)) return "N/A";
   return value.toFixed(2);
+};
+
+const formatMapPercent = (value: number | null | undefined) => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "N/A";
+  return `${Math.round(value * 100)}%`;
 };
 
 export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
@@ -74,8 +79,13 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
     : String(player.vehicle);
   const busValue = prettifyBusName(player?.bus) ?? "N/A";
   const busImageSrc = getBusImageSrc(player?.bus ?? null);
+  const busWatermarkLabel = busValue === "N/A" ? "Unknown Bus" : busValue;
   const roleValue = hasValue(player?.team) ? player?.team?.trim() : hasValue(player?.role) ? player?.role?.trim() : "N/A";
   const rankValue = hasValue(player?.rank) ? player?.rank?.trim() : "N/A";
+  const mapXPercent = formatMapPercent(player?.position?.mapX);
+  const mapYPercent = formatMapPercent(player?.position?.mapY);
+  const worldXValue = formatCoord(player?.position?.worldX, 1);
+  const worldZValue = formatCoord(player?.position?.worldZ, 1);
   const hasMapCoordinates =
     typeof player?.position?.mapX === "number" &&
     Number.isFinite(player.position.mapX) &&
@@ -189,8 +199,8 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             </article>
             <article className="live-player-menu__tile live-player-menu__tile--wide">
               <p className="live-player-menu__tile-label">Vehicle / Bus</p>
-              <p className="live-player-menu__tile-value">Vehicle {vehicleValue}</p>
-              <p className="live-player-menu__tile-subtle">Bus {busValue}</p>
+              <p className="live-player-menu__tile-value">Bus {busValue}</p>
+              <p className="live-player-menu__tile-subtle">Vehicle {vehicleValue}</p>
             </article>
           </section>
 
@@ -200,6 +210,10 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             ) : (
               <div className="busHeroPlaceholder">No bus image</div>
             )}
+            <div className="busHeroWatermark" title={busWatermarkLabel}>
+              <Bus size={13} className="busHeroWatermarkIcon" />
+              <span className="busHeroWatermarkText">{busWatermarkLabel}</span>
+            </div>
           </section>
 
           <section className="live-player-menu__stats-grid">
@@ -224,20 +238,21 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             </article>
           </section>
 
-          <section className="live-player-menu__location">
-            <div>
-              <p className="live-player-menu__tile-label">Location</p>
-              <p className="live-player-menu__location-row">
-                Map {formatCoord(player.position?.mapX, 2)} / {formatCoord(player.position?.mapY, 2)}
+          <section className="live-player-menu__position-card">
+            <div className="live-player-menu__position-left">
+              <p className="live-player-menu__position-label">
+                <MapPin size={14} />
+                Bus Position
               </p>
-              <p className="live-player-menu__location-row">
-                World {formatCoord(player.position?.worldX, 1)} / {formatCoord(player.position?.worldZ, 1)}
-              </p>
+              <div className="live-player-menu__position-values">
+                <p className="live-player-menu__position-row">Map: {mapXPercent} / {mapYPercent}</p>
+                <p className="live-player-menu__position-row">World: {worldXValue}, {worldZValue}</p>
+              </div>
             </div>
             {onCenterOnMap ? (
               <button
                 type="button"
-                className="live-player-menu__ghost-btn"
+                className="live-player-menu__ghost-btn live-player-menu__ghost-btn--position"
                 onClick={onCenterOnMap}
                 disabled={!hasMapCoordinates}
                 title={!hasMapCoordinates ? "No map coordinates available" : "Center on map"}
