@@ -19,13 +19,14 @@ const resizeToMaxWidth = async (input, output, maxWidth) => {
 
 const extractQuadrant = async ({ left, top, width, height }, output, maxSize) => {
   const extracted = sharp(INPUT_PATH).extract({ left, top, width, height });
-  const meta = await extracted.metadata();
-  const outWidth = meta.width ?? width;
-  const outHeight = meta.height ?? height;
-  const scale = Math.min(1, maxSize / outWidth, maxSize / outHeight);
+  const scale = Math.min(1, maxSize / width, maxSize / height);
   if (scale < 1) {
     await extracted
-      .resize({ width: Math.round(outWidth * scale), height: Math.round(outHeight * scale) })
+      .resize({
+        width: Math.round(width * scale),
+        height: Math.round(height * scale),
+        withoutEnlargement: true,
+      })
       .png()
       .toFile(output);
   } else {
