@@ -90,6 +90,17 @@ type PlayerTrackFeatureCollection = GeoJSON.FeatureCollection<
   PlayerTrackFeatureProperties
 >;
 
+type OverlayCoordSpace = "normalized" | "lnglat";
+
+type StopsBuildDepsSnapshot = {
+  extentKey: string;
+  extentReady: boolean;
+  mapReady: boolean;
+  mapInstanceId: number;
+  pagePath: string;
+  serverId: string | null;
+};
+
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 const withBase = (path: string) => `${BASE_URL.replace(/\/?$/, "/")}${path.replace(/^\//, "")}`;
 const MAP_ASSET_VERSION = (import.meta.env.VITE_MAP_ASSET_VERSION ?? "").trim();
@@ -122,6 +133,8 @@ const NORMALIZED_MIN = -0.1;
 const NORMALIZED_MAX = 1.1;
 const EXTENT_KEY_PRECISION = 8;
 const STOPS_RANGE_EPSILON = 1e-9;
+const COORD_ASSERT_MIN = -0.25;
+const COORD_ASSERT_MAX = 1.25;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -216,6 +229,16 @@ const getImageCoords = (extent: Extent): [[number, number], [number, number], [n
   [extent.minLng, extent.minLat],
 ];
 
+const getOverlayCoordSpace = (extent: Extent): OverlayCoordSpace => {
+  const looksNormalizedLng =
+    extent.minLng >= COORD_ASSERT_MIN &&
+    extent.maxLng <= COORD_ASSERT_MAX;
+  const looksNormalizedLat =
+    extent.minLat >= COORD_ASSERT_MIN &&
+    extent.maxLat <= COORD_ASSERT_MAX;
+  return looksNormalizedLng && looksNormalizedLat ? "normalized" : "lnglat";
+};
+
 const buildBaseStyle = (background: string): StyleSpecification => ({
   version: 8,
   sources: {},
@@ -287,9 +310,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   });
+  const mapInstanceIdRef = useRef(0);
   const stopsBuiltExtentKeyRef = useRef<string | null>(null);
   const stopsBuildCountRef = useRef(0);
+  const stopsBuildDepsRef = useRef<StopsBuildDepsSnapshot | null>(null);
   const didLogWorldToLngLatSampleRef = useRef(false);
+  const lastPlayerPathLogKeyRef = useRef<string | null>(null);
   const extentAspectRef = useRef(1);
   const { points: mapTrackPoints } = usePlayerTrack(serverId, selectedUserId);
   const [rawTrackPoints, setRawTrackPoints] = useState<PlayerTrackPoint[]>([]);
@@ -543,6 +569,37 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [worldToMapSamples]
   );
   const extentReady = mapReady && extent !== null;
+  const playerCoordPathStats = useMemo(() => {
+    let normalizedMapCoordCount = 0;
+    let worldTransformCount = 0;
+    let droppedCount = 0;
+    for (const player of players) {
+      const mapX = player.position?.mapX;
+      const mapY = player.position?.mapY;
+      const worldX = player.position?.x;
+      const worldZ = player.position?.y;
+      if (
+        typeof mapX === "number" &&
+        typeof mapY === "number" &&
+        isLikelyNormalizedCoord(mapX) &&
+        isLikelyNormalizedCoord(mapY)
+      ) {
+        normalizedMapCoordCount += 1;
+        continue;
+      }
+      if (
+        typeof worldX === "number" &&
+        typeof worldZ === "number" &&
+        Number.isFinite(worldX) &&
+        Number.isFinite(worldZ)
+      ) {
+        worldTransformCount += 1;
+        continue;
+      }
+      droppedCount += 1;
+    }
+    return { normalizedMapCoordCount, worldTransformCount, droppedCount };
+  }, [players]);
 
   const worldPointToLngLat = useCallback(
     (point: { x: number; z: number }): [number, number] | null => {
@@ -553,6 +610,33 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     },
     [extent, worldToMapLinear]
   );
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || !extentReady) return;
+    const pagePath =
+      typeof window !== "undefined" ? window.location.pathname : "unknown";
+    const pageContext = pagePath.startsWith("/servers/") ? "server-detail" : "dashboard";
+    const logKey = [
+      mapInstanceIdRef.current,
+      pageContext,
+      serverId ?? "none",
+      playerCoordPathStats.normalizedMapCoordCount,
+      playerCoordPathStats.worldTransformCount,
+      playerCoordPathStats.droppedCount,
+    ].join("|");
+    if (lastPlayerPathLogKeyRef.current === logKey) return;
+    lastPlayerPathLogKeyRef.current = logKey;
+    console.debug("[map] player coordinate path stats", {
+      pageContext,
+      pagePath,
+      serverId,
+      mapInstanceId: mapInstanceIdRef.current,
+      stats: playerCoordPathStats,
+      worldToMapLinearPresent: worldToMapLinear !== null,
+      rule:
+        "Players use backend normalized mapX/mapY when available; worldToLngLat is fallback for world x/z.",
+    });
+  }, [extentReady, playerCoordPathStats, serverId, worldToMapLinear]);
 
   const featureCollection = useMemo<
     GeoJSON.FeatureCollection<GeoJSON.Point, PlayerFeatureProperties>
@@ -694,8 +778,48 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     []
   );
 
+  const writeStopsSourceData = useCallback(
+    (
+      map: MapLibreMap,
+      label: string,
+      stackTag: string,
+      data: GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
+    ) => {
+      const sourceCandidate = map.getSource(STOPS_SOURCE_ID);
+      if (!sourceCandidate) {
+        console.error("[map] stops source missing before setData", {
+          sourceId: STOPS_SOURCE_ID,
+          label,
+          stackTag,
+          mapInstanceId: mapInstanceIdRef.current,
+        });
+        return false;
+      }
+      const maybeGeoJsonSource = sourceCandidate as Partial<GeoJSONSource> & {
+        setData?: unknown;
+      };
+      if (typeof maybeGeoJsonSource.setData !== "function") {
+        console.error("[map] stops source is not a GeoJSON source", {
+          sourceId: STOPS_SOURCE_ID,
+          label,
+          stackTag,
+          sourceType: (sourceCandidate as { type?: unknown }).type ?? "unknown",
+        });
+        return false;
+      }
+      devLogStopsSourceWrite(`${label}:${stackTag}`, data);
+      (maybeGeoJsonSource as GeoJSONSource).setData(data);
+      return true;
+    },
+    [devLogStopsSourceWrite]
+  );
+
   useEffect(() => {
     if (!extentReady || !extent) return;
+    const pagePath =
+      typeof window !== "undefined" ? window.location.pathname : "unknown";
+    const pageContext = pagePath.startsWith("/servers/") ? "server-detail" : "dashboard";
+    const overlayCoordSpace = getOverlayCoordSpace(extent);
     const extentKey = [
       extent.minLng.toFixed(EXTENT_KEY_PRECISION),
       extent.maxLng.toFixed(EXTENT_KEY_PRECISION),
@@ -705,6 +829,22 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
     if (stopsBuiltExtentKeyRef.current === extentKey) return;
 
+    const nextDepsSnapshot: StopsBuildDepsSnapshot = {
+      extentKey,
+      extentReady,
+      mapReady,
+      mapInstanceId: mapInstanceIdRef.current,
+      pagePath,
+      serverId: serverId ?? null,
+    };
+    const previousDepsSnapshot = stopsBuildDepsRef.current;
+    const changedDeps: string[] = previousDepsSnapshot
+      ? (Object.keys(nextDepsSnapshot) as Array<keyof StopsBuildDepsSnapshot>)
+          .filter((key) => previousDepsSnapshot[key] !== nextDepsSnapshot[key])
+          .map((key) => key)
+      : ["initial"];
+    stopsBuildDepsRef.current = nextDepsSnapshot;
+
     const previousExtentKey = stopsBuiltExtentKeyRef.current;
     stopsBuiltExtentKeyRef.current = extentKey;
     stopsBuildCountRef.current += 1;
@@ -713,22 +853,43 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       console.warn("[map] stops geojson rebuilt more than once", {
         stackLabel: "extent-key-changed",
         buildCount,
+        changedDeps,
         previousExtentKey,
         nextExtentKey: extentKey,
       });
     }
 
-    const built = buildStopsGeoJson((point) =>
+    if (import.meta.env.DEV) {
+      console.debug("[map] stops build start", {
+        buildCount,
+        changedDeps,
+        pageContext,
+        pagePath,
+        serverId,
+        mapInstanceId: mapInstanceIdRef.current,
+        extent,
+        overlayCoordSpace,
+        worldToMapLinearPresent: worldToMapLinear !== null,
+      });
+    }
+
+    const toStopLngLat = (point: { x: number; z: number }) =>
       worldToLngLat(point, extent, {
         linear: null,
         fallbackBounds: WORLD_BOUNDS,
-      })
-    );
+      });
+    const built = buildStopsGeoJson(toStopLngLat);
+    const sampledStopConversions = stopsWorld.slice(0, 10).map((stop) => ({
+      name: stop.name,
+      world: { x: stop.x, z: stop.z },
+      converted: toStopLngLat({ x: stop.x, z: stop.z }),
+    }));
 
     if (import.meta.env.DEV) {
       console.debug("[map] stops geojson built", {
         featureCount: built.features.length,
         extent,
+        sampledStopConversions,
         sample: built.features.slice(0, 3).map((feature) => ({
           name: feature.properties.name,
           coordinates: feature.geometry.coordinates,
@@ -739,6 +900,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const hasOutOfRangeFeature = built.features.some((feature) => {
       const [lng, lat] = feature.geometry.coordinates;
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return true;
+      if (overlayCoordSpace === "normalized") {
+        return (
+          lng < COORD_ASSERT_MIN ||
+          lng > COORD_ASSERT_MAX ||
+          lat < COORD_ASSERT_MIN ||
+          lat > COORD_ASSERT_MAX
+        );
+      }
       return (
         lng < extent.minLng - STOPS_RANGE_EPSILON ||
         lng > extent.maxLng + STOPS_RANGE_EPSILON ||
@@ -747,8 +916,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       );
     });
     if (hasOutOfRangeFeature) {
-      console.error("[map] stop coordinates out of overlay extent; skipping setData", {
+      console.error("[map] stop coordinates out of expected overlay range; skipping setData", {
+        overlayCoordSpace,
         extent,
+        sampledStopConversions,
         sample: built.features.slice(0, 3).map((feature) => ({
           name: feature.properties.name,
           coordinates: feature.geometry.coordinates,
@@ -760,12 +931,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     stopsFeatureCollectionRef.current = built;
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const source = map.getSource(STOPS_SOURCE_ID) as GeoJSONSource | undefined;
-    if (source) {
-      devLogStopsSourceWrite("effect:build:setData", built);
-      source.setData(built);
-    }
-  }, [devLogStopsSourceWrite, extentReady, extent, mapReady, mapRef]);
+    const stackTag = `mapInstance:${mapInstanceIdRef.current}|extentKey:${extentKey}|buildCount:${buildCount}`;
+    writeStopsSourceData(map, "effect:setData", stackTag, built);
+  }, [
+    extentReady,
+    extent,
+    mapReady,
+    mapRef,
+    serverId,
+    worldToMapLinear,
+    writeStopsSourceData,
+  ]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -1072,6 +1248,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       attributionControl: false,
     });
     mapRef.current = map;
+    mapInstanceIdRef.current += 1;
+    stopsBuiltExtentKeyRef.current = null;
+    stopsBuildCountRef.current = 0;
+    stopsBuildDepsRef.current = null;
+    didLogWorldToLngLatSampleRef.current = false;
+    lastPlayerPathLogKeyRef.current = null;
 
     map.touchZoomRotate.disableRotation();
     map.dragRotate.disable();
