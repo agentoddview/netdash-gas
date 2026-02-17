@@ -828,6 +828,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         id: "base-low-layer",
         type: "raster",
         source: "base-low",
+        maxzoom: 2.5,
         paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
       });
 
@@ -841,6 +842,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         type: "raster",
         source: "base-mid",
         minzoom: 2.5,
+        maxzoom: 5,
         paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
       });
 
