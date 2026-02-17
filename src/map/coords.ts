@@ -31,6 +31,24 @@ export type WorldToMapSample = {
   mapY: number;
 };
 
+const MIN_LINEAR_SAMPLES = 8;
+let stableWorldToMapLinear: WorldToMapLinear | null = null;
+
+const hasSufficientSpread = (samples: WorldToMapSample[]) => {
+  if (samples.length < MIN_LINEAR_SAMPLES) return false;
+  const worldXValues = samples.map((sample) => sample.worldX);
+  const worldZValues = samples.map((sample) => sample.worldZ);
+  const mapXValues = samples.map((sample) => sample.mapX);
+  const mapYValues = samples.map((sample) => sample.mapY);
+
+  const worldXSpan = Math.max(...worldXValues) - Math.min(...worldXValues);
+  const worldZSpan = Math.max(...worldZValues) - Math.min(...worldZValues);
+  const mapXSpan = Math.max(...mapXValues) - Math.min(...mapXValues);
+  const mapYSpan = Math.max(...mapYValues) - Math.min(...mapYValues);
+
+  return worldXSpan > 100 && worldZSpan > 100 && mapXSpan > 0.02 && mapYSpan > 0.02;
+};
+
 const clamp01 = (value: number) => {
   if (Number.isNaN(value)) return 0;
   return Math.min(1, Math.max(0, value));
@@ -105,6 +123,17 @@ export const buildWorldToMapLinear = (
     zScale: zFit.scale,
     zOffset: zFit.offset,
   };
+};
+
+export const resolveStableWorldToMapLinear = (
+  samples: WorldToMapSample[]
+): WorldToMapLinear | null => {
+  if (stableWorldToMapLinear) return stableWorldToMapLinear;
+  if (!hasSufficientSpread(samples)) return null;
+  const fitted = buildWorldToMapLinear(samples);
+  if (!fitted) return null;
+  stableWorldToMapLinear = fitted;
+  return stableWorldToMapLinear;
 };
 
 export const worldToMapXY = (

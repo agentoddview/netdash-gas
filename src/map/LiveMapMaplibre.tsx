@@ -9,7 +9,7 @@ import maplibregl, {
 import { useTheme } from "../ThemeContext";
 import { usePlayerTrack, type PlayerTrackPoint } from "../hooks/usePlayerTrack";
 import {
-  buildWorldToMapLinear,
+  resolveStableWorldToMapLinear,
   worldToLngLat,
   type MapExtent,
   type WorldToMapLinear,
@@ -527,7 +527,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [players]);
 
   const worldToMapLinear = useMemo<WorldToMapLinear | null>(
-    () => buildWorldToMapLinear(worldToMapSamples),
+    () => resolveStableWorldToMapLinear(worldToMapSamples),
     [worldToMapSamples]
   );
 
@@ -672,28 +672,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (!import.meta.env.DEV) return;
     if (!extent || didLogWorldToLngLatSampleRef.current) return;
 
-    const samplePlayer = players.find((player) => {
-      const mapX = player.position?.mapX;
-      const mapY = player.position?.mapY;
-      return (
-        typeof mapX === "number" &&
-        typeof mapY === "number" &&
-        Number.isFinite(mapX) &&
-        Number.isFinite(mapY)
-      );
-    });
     const sampleStop = stopsWorld[0];
-    if (!samplePlayer || !sampleStop) return;
+    if (!sampleStop) return;
 
-    const playerPoint = {
-      x: samplePlayer.position?.x ?? samplePlayer.position?.mapX ?? 0,
-      z: samplePlayer.position?.y ?? samplePlayer.position?.mapY ?? 0,
-    };
-    if (!Number.isFinite(playerPoint.x) || !Number.isFinite(playerPoint.z)) return;
-
-    const playerLngLat = worldPointToLngLat(playerPoint);
     const stopLngLat = worldPointToLngLat({ x: sampleStop.x, z: sampleStop.z });
-    if (!playerLngLat || !stopLngLat) return;
+    if (!stopLngLat) return;
 
     const withinBounds = (lngLat: [number, number]) =>
       lngLat[0] >= extent.minLng &&
@@ -701,21 +684,55 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       lngLat[1] >= extent.minLat &&
       lngLat[1] <= extent.maxLat;
 
+    const samplePlayer = players.find((player) => {
+      const mapX = player.position?.mapX;
+      const mapY = player.position?.mapY;
+      if (
+        typeof mapX !== "number" ||
+        typeof mapY !== "number" ||
+        !Number.isFinite(mapX) ||
+        !Number.isFinite(mapY)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const samplePlayerPoint =
+      samplePlayer &&
+      Number.isFinite(samplePlayer.position?.x ?? samplePlayer.position?.mapX) &&
+      Number.isFinite(samplePlayer.position?.y ?? samplePlayer.position?.mapY)
+        ? {
+            x: samplePlayer.position?.x ?? samplePlayer.position?.mapX ?? 0,
+            z: samplePlayer.position?.y ?? samplePlayer.position?.mapY ?? 0,
+          }
+        : null;
+    const samplePlayerLngLat = samplePlayerPoint
+      ? worldPointToLngLat(samplePlayerPoint)
+      : null;
+
     console.debug("[map] worldToLngLat sample", {
-      player: {
-        world: playerPoint,
-        lngLat: playerLngLat,
-        withinMapBounds: withinBounds(playerLngLat),
-      },
       stop: {
         world: { x: sampleStop.x, z: sampleStop.z },
         lngLat: stopLngLat,
         withinMapBounds: withinBounds(stopLngLat),
       },
+      player:
+        samplePlayerPoint && samplePlayerLngLat
+          ? {
+              world: samplePlayerPoint,
+              lngLat: samplePlayerLngLat,
+              withinMapBounds: withinBounds(samplePlayerLngLat),
+            }
+          : null,
+      transform: {
+        linear: worldToMapLinear,
+        fallbackWorldBounds: stopsWorldBounds,
+      },
       mapBounds: extent,
     });
     didLogWorldToLngLatSampleRef.current = true;
-  }, [extent, players, worldPointToLngLat]);
+  }, [extent, players, worldPointToLngLat, worldToMapLinear]);
 
   const updateHoverState = useCallback((next: HoverState | null) => {
     const prev = hoverRef.current;
@@ -1213,35 +1230,43 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         },
       });
 
-      map.addSource(STOPS_SOURCE_ID, {
-        type: "geojson",
-        data: stopsFeatureCollectionRef.current,
-      });
-      map.addLayer({
-        id: STOPS_LAYER_ID,
-        type: "circle",
-        source: STOPS_SOURCE_ID,
-        layout: {
-          visibility: showStopsRef.current ? "visible" : "none",
-        },
-        paint: {
-          "circle-radius": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            9,
-            2.25,
-            13,
-            3.25,
-            16,
-            4,
-          ],
-          "circle-color": stopFillColor,
-          "circle-stroke-color": stopStrokeColor,
-          "circle-stroke-width": 1.25,
-          "circle-opacity": 0.92,
-        },
-      });
+      const existingStopsSource = map.getSource(STOPS_SOURCE_ID) as GeoJSONSource | undefined;
+      if (existingStopsSource) {
+        existingStopsSource.setData(stopsFeatureCollectionRef.current);
+      } else {
+        map.addSource(STOPS_SOURCE_ID, {
+          type: "geojson",
+          data: stopsFeatureCollectionRef.current,
+        });
+      }
+
+      if (!map.getLayer(STOPS_LAYER_ID)) {
+        map.addLayer({
+          id: STOPS_LAYER_ID,
+          type: "circle",
+          source: STOPS_SOURCE_ID,
+          layout: {
+            visibility: showStopsRef.current ? "visible" : "none",
+          },
+          paint: {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              9,
+              2.25,
+              13,
+              3.25,
+              16,
+              4,
+            ],
+            "circle-color": stopFillColor,
+            "circle-stroke-color": stopStrokeColor,
+            "circle-stroke-width": 1.25,
+            "circle-opacity": 0.92,
+          },
+        });
+      }
 
       if (boundsRef) {
         boundsRef.current = bounds;
@@ -1302,6 +1327,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.on("pitchstart", registerInteraction);
       map.getCanvas().addEventListener("touchstart", handleTouchStart, { passive: true });
 
+      map.off("mousemove", "players-dots", handleMove);
+      map.off("mouseleave", "players-dots", handleLeave);
+      map.off("click", "players-dots", handleDotClick);
+      map.off("mouseenter", STOPS_LAYER_ID, handleStopEnter);
+      map.off("mousemove", STOPS_LAYER_ID, handleStopMove);
+      map.off("mouseleave", STOPS_LAYER_ID, handleStopLeave);
+      map.off("click", handleMapClick);
       map.on("mousemove", "players-dots", handleMove);
       map.on("mouseleave", "players-dots", handleLeave);
       map.on("click", "players-dots", handleDotClick);
@@ -1340,6 +1372,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (clampToBounds) {
         map.off("moveend", clampToBounds);
       }
+      map.off("mousemove", "players-dots", handleMove);
+      map.off("mouseleave", "players-dots", handleLeave);
+      map.off("click", "players-dots", handleDotClick);
+      map.off("mouseenter", STOPS_LAYER_ID, handleStopEnter);
+      map.off("mousemove", STOPS_LAYER_ID, handleStopMove);
+      map.off("mouseleave", STOPS_LAYER_ID, handleStopLeave);
+      map.off("click", handleMapClick);
       map.off("dragstart", registerInteraction);
       map.off("zoomstart", registerInteraction);
       map.off("rotatestart", registerInteraction);
