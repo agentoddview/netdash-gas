@@ -669,11 +669,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
     return buildStopsGeoJson((point) =>
       worldToLngLat(point, extent, {
-        linear: worldToMapLinear,
+        linear: null,
         fallbackBounds: WORLD_BOUNDS,
       })
     );
-  }, [extent, worldToMapLinear]);
+  }, [extent]);
 
   const devLogStopsSourceWrite = useCallback(
     (
