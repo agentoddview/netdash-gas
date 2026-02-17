@@ -7,6 +7,7 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
+import { usePlayerTrack, type PlayerTrackPoint } from "../hooks/usePlayerTrack";
 import {
   resolveStableWorldToMapLinear,
   worldToLngLat,
@@ -89,28 +90,6 @@ type PlayerTrackFeatureCollection = GeoJSON.FeatureCollection<
   PlayerTrackFeatureProperties
 >;
 
-type VehicleCacheEntry = {
-  vehicle: string;
-  ts: number;
-};
-
-type TrailPoint = {
-  plotX: number;
-  plotY: number;
-  worldX?: number;
-  worldZ?: number;
-  coordMode: "normalized" | "world";
-  speedMph: number | null;
-  ts: number;
-};
-
-type PlayerTrailState = {
-  segments: TrailPoint[][];
-  lastPoint: TrailPoint | null;
-  active: boolean;
-  lastValidVehicle?: VehicleCacheEntry;
-};
-
 type OverlayCoordSpace = "normalized" | "lnglat";
 
 type StopsBuildDepsSnapshot = {
@@ -157,12 +136,6 @@ const EXTENT_KEY_PRECISION = 8;
 const STOPS_RANGE_EPSILON = 1e-9;
 const COORD_ASSERT_MIN = -0.25;
 const COORD_ASSERT_MAX = 1.25;
-const VEHICLE_CACHE_WINDOW_MS = 30_000;
-const TRAIL_TELEPORT_WORLD_THRESHOLD = 2000;
-const TRAIL_TELEPORT_NORMALIZED_THRESHOLD = 0.08;
-const TRAIL_LOG_RATE_LIMIT_MS = 12_000;
-const MAX_TRAIL_POINTS_PER_USER = 360;
-const MAX_TRAIL_AGE_MS = 20 * 60 * 1000;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -177,92 +150,6 @@ function latFromMercatorY(y: number) {
 
 const isLikelyNormalizedCoord = (value: number) =>
   Number.isFinite(value) && value >= NORMALIZED_MIN && value <= NORMALIZED_MAX;
-
-const normalizeVehicleValue = (value: unknown): string | null => {
-  if (value === null || value === undefined) return null;
-  const text = String(value).trim();
-  if (!text) return null;
-  const lowered = text.toLowerCase();
-  if (lowered === "n/a" || lowered === "na" || lowered === "none") return null;
-  return text;
-};
-
-const isPassenger = (player: LiveMapPlayer): boolean => {
-  const role = typeof player.role === "string" ? player.role.trim() : "";
-  const team = typeof player.team === "string" ? player.team.trim() : "";
-  return role === "Passenger" || team === "Passenger";
-};
-
-const getEffectiveVehicle = (
-  player: LiveMapPlayer,
-  state: PlayerTrailState,
-  now: number
-): string | null => {
-  const current = normalizeVehicleValue(player.vehicle ?? player.bus);
-  if (current) {
-    state.lastValidVehicle = { vehicle: current, ts: now };
-    return current;
-  }
-  const cached = state.lastValidVehicle;
-  if (cached && now - cached.ts <= VEHICLE_CACHE_WINDOW_MS) {
-    return cached.vehicle;
-  }
-  return null;
-};
-
-const shouldRenderTrail = (
-  player: LiveMapPlayer,
-  state: PlayerTrailState,
-  now: number
-): boolean => {
-  if (isPassenger(player)) return false;
-  return getEffectiveVehicle(player, state, now) !== null;
-};
-
-const hasWorldCoords = (point: TrailPoint) =>
-  typeof point.worldX === "number" &&
-  Number.isFinite(point.worldX) &&
-  typeof point.worldZ === "number" &&
-  Number.isFinite(point.worldZ);
-
-const isTeleport = (prev: TrailPoint, next: TrailPoint): boolean => {
-  if (hasWorldCoords(prev) && hasWorldCoords(next)) {
-    const dx = (next.worldX ?? 0) - (prev.worldX ?? 0);
-    const dz = (next.worldZ ?? 0) - (prev.worldZ ?? 0);
-    return Math.hypot(dx, dz) > TRAIL_TELEPORT_WORLD_THRESHOLD;
-  }
-
-  if (prev.coordMode !== next.coordMode) return true;
-  const dx = next.plotX - prev.plotX;
-  const dy = next.plotY - prev.plotY;
-  const threshold =
-    prev.coordMode === "normalized" && next.coordMode === "normalized"
-      ? TRAIL_TELEPORT_NORMALIZED_THRESHOLD
-      : TRAIL_TELEPORT_WORLD_THRESHOLD;
-  return Math.hypot(dx, dy) > threshold;
-};
-
-const pruneTrailState = (state: PlayerTrailState, now: number) => {
-  if (state.segments.length === 0) return;
-  for (const segment of state.segments) {
-    while (segment.length > 0 && now - segment[0].ts > MAX_TRAIL_AGE_MS) {
-      segment.shift();
-    }
-  }
-  state.segments = state.segments.filter((segment) => segment.length > 0);
-
-  let totalPoints = state.segments.reduce((acc, segment) => acc + segment.length, 0);
-  while (totalPoints > MAX_TRAIL_POINTS_PER_USER && state.segments.length > 0) {
-    const first = state.segments[0];
-    if (first.length <= 1) {
-      totalPoints -= first.length;
-      state.segments.shift();
-      continue;
-    }
-    first.shift();
-    totalPoints -= 1;
-  }
-};
 
 function computeAspectCorrectImageCoords(opts: {
   centerLng: number;
@@ -441,9 +328,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const didLogWorldToLngLatSampleRef = useRef(false);
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
   const extentAspectRef = useRef(1);
-  const playerTrailsRef = useRef<Map<number, PlayerTrailState>>(new Map());
-  const trailLogLimiterRef = useRef<Map<string, number>>(new Map());
-  const [trailVersion, setTrailVersion] = useState(0);
+  const { points: mapTrackPoints } = usePlayerTrack(serverId, selectedUserId);
+  const [rawTrackPoints, setRawTrackPoints] = useState<PlayerTrackPoint[]>([]);
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
@@ -634,9 +520,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [showStops]);
 
   useEffect(() => {
-    playerTrailsRef.current.clear();
-    setTrailVersion((prev) => prev + 1);
-  }, [serverId]);
+    if (!serverId || selectedUserId === null) {
+      setRawTrackPoints([]);
+    }
+  }, [selectedUserId, serverId]);
+
+  useEffect(() => {
+    setRawTrackPoints(mapTrackPoints);
+  }, [mapTrackPoints]);
 
   const playerById = useMemo(() => {
     const next = new Map<number, LiveMapPlayer>();
@@ -731,171 +622,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [extent, worldToMapLinear]
   );
 
-  const buildTrailPoint = useCallback((player: LiveMapPlayer, now: number): TrailPoint | null => {
-    const mapX = player.position?.mapX;
-    const mapY = player.position?.mapY;
-    const worldX = player.position?.x;
-    const worldZ = player.position?.y;
-    const hasWorld =
-      typeof worldX === "number" &&
-      Number.isFinite(worldX) &&
-      typeof worldZ === "number" &&
-      Number.isFinite(worldZ);
-    const speed =
-      typeof player.speed === "number"
-        ? player.speed
-        : typeof player.speedMph === "number"
-          ? player.speedMph
-          : null;
-
-    if (
-      typeof mapX === "number" &&
-      typeof mapY === "number" &&
-      isLikelyNormalizedCoord(mapX) &&
-      isLikelyNormalizedCoord(mapY)
-    ) {
-      return {
-        plotX: mapX,
-        plotY: mapY,
-        worldX: hasWorld ? worldX : undefined,
-        worldZ: hasWorld ? worldZ : undefined,
-        coordMode: "normalized",
-        speedMph: speed,
-        ts: now,
-      };
-    }
-    if (hasWorld) {
-      return {
-        plotX: worldX,
-        plotY: worldZ ?? 0,
-        worldX,
-        worldZ,
-        coordMode: "world",
-        speedMph: speed,
-        ts: now,
-      };
-    }
-    return null;
-  }, []);
-
-  const logTrailSuppressed = useCallback(
-    (player: LiveMapPlayer, reason: "passenger" | "vehicle", now: number) => {
-      if (!import.meta.env.DEV) return;
-      const selectedId = selectedUserIdRef.current;
-      if (selectedId === null || selectedId !== player.userId) return;
-      const key = `${player.userId}:${reason}`;
-      const last = trailLogLimiterRef.current.get(key) ?? 0;
-      if (now - last < TRAIL_LOG_RATE_LIMIT_MS) return;
-      trailLogLimiterRef.current.set(key, now);
-      console.debug("[trail] suppressed", {
-        userId: player.userId,
-        reason,
-        role: player.role ?? null,
-        team: player.team ?? null,
-        vehicle: player.vehicle ?? null,
-        bus: player.bus ?? null,
-      });
-    },
-    []
-  );
-
-  const logTeleportBreak = useCallback(
-    (playerId: number, distance: number, coordMode: TrailPoint["coordMode"], now: number) => {
-      if (!import.meta.env.DEV) return;
-      const selectedId = selectedUserIdRef.current;
-      if (selectedId === null || selectedId !== playerId) return;
-      const key = `${playerId}:teleport`;
-      const last = trailLogLimiterRef.current.get(key) ?? 0;
-      if (now - last < TRAIL_LOG_RATE_LIMIT_MS) return;
-      trailLogLimiterRef.current.set(key, now);
-      console.debug("[trail] teleport break", { userId: playerId, distance, coordMode });
-    },
-    []
-  );
-
-  // Live trails are derived from /players polling with passenger/vehicle gating.
-  useEffect(() => {
-    const now = Date.now();
-    const trails = playerTrailsRef.current;
-    const activeUserIds = new Set<number>();
-    let didUpdate = false;
-
-    for (const player of players) {
-      if (!Number.isFinite(player.userId)) continue;
-      activeUserIds.add(player.userId);
-
-      const state =
-        trails.get(player.userId) ?? {
-          segments: [],
-          lastPoint: null,
-          active: false,
-          lastValidVehicle: undefined,
-        };
-      const passenger = isPassenger(player);
-      if (passenger) {
-        state.lastValidVehicle = undefined;
-      }
-      const eligible = shouldRenderTrail(player, state, now);
-
-      if (!eligible) {
-        logTrailSuppressed(player, passenger ? "passenger" : "vehicle", now);
-        if (state.active || state.lastPoint) {
-          state.active = false;
-          state.lastPoint = null;
-          didUpdate = true;
-        }
-        pruneTrailState(state, now);
-        trails.set(player.userId, state);
-        continue;
-      }
-
-      const point = buildTrailPoint(player, now);
-      if (!point) continue;
-      if (!state.active) {
-        state.lastPoint = null;
-        state.active = true;
-      }
-
-      const lastPoint = state.lastPoint;
-      const samePoint =
-        lastPoint &&
-        Math.hypot(point.plotX - lastPoint.plotX, point.plotY - lastPoint.plotY) <= ZERO_SEGMENT_THRESHOLD;
-      if (!samePoint) {
-        let teleport = false;
-        if (lastPoint) {
-          teleport = isTeleport(lastPoint, point);
-          if (teleport) {
-            const distance = hasWorldCoords(lastPoint) && hasWorldCoords(point)
-              ? Math.hypot((point.worldX ?? 0) - (lastPoint.worldX ?? 0), (point.worldZ ?? 0) - (lastPoint.worldZ ?? 0))
-              : Math.hypot(point.plotX - lastPoint.plotX, point.plotY - lastPoint.plotY);
-            logTeleportBreak(player.userId, distance, point.coordMode, now);
-          }
-        }
-        if (!lastPoint || teleport || state.segments.length === 0) {
-          state.segments.push([point]);
-        } else {
-          state.segments[state.segments.length - 1].push(point);
-        }
-        pruneTrailState(state, now);
-        didUpdate = true;
-      }
-
-      state.lastPoint = point;
-      pruneTrailState(state, now);
-      trails.set(player.userId, state);
-    }
-
-    for (const [userId] of trails) {
-      if (!activeUserIds.has(userId)) {
-        trails.delete(userId);
-        didUpdate = true;
-      }
-    }
-
-    if (didUpdate) {
-      setTrailVersion((prev) => prev + 1);
-    }
-  }, [players, buildTrailPoint, logTrailSuppressed, logTeleportBreak]);
 
   useEffect(() => {
     if (!import.meta.env.DEV || !extentReady) return;
@@ -953,8 +679,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         }
         if (!coords) return null;
         const [lng, lat] = coords;
-        const passenger = isPassenger(player);
-        const color = passenger
+        const isPassenger = player.role === "Passenger" || player.team === "Passenger";
+        const color = isPassenger
           ? "#ffffff"
           : getRoleColor({ team: player.team, teamColor: player.teamColor ?? null });
         return {
@@ -978,51 +704,44 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [featureCollection, mapReady, mapRef]);
 
   const trackFeatureCollection = useMemo<PlayerTrackFeatureCollection>(() => {
-    if (!extent || selectedUserId === null) {
+    if (!extent || rawTrackPoints.length < 2) {
       return { type: "FeatureCollection", features: [] };
     }
 
     const segments: GeoJSON.Feature<GeoJSON.LineString, PlayerTrackFeatureProperties>[] = [];
-    const state = playerTrailsRef.current.get(selectedUserId);
-    if (!state) {
-      return { type: "FeatureCollection", features: [] };
-    }
-    for (const segment of state.segments) {
-      if (segment.length < 2) continue;
-      for (let i = 1; i < segment.length; i += 1) {
-        const start = segment[i - 1];
-        const end = segment[i];
-        const dx = end.plotX - start.plotX;
-        const dy = end.plotY - start.plotY;
-        if (Math.hypot(dx, dy) <= ZERO_SEGMENT_THRESHOLD) continue;
+    for (let i = 1; i < rawTrackPoints.length; i += 1) {
+      const start = rawTrackPoints[i - 1];
+      const end = rawTrackPoints[i];
+      const dx = end.mapX - start.mapX;
+      const dy = end.mapY - start.mapY;
+      if (Math.hypot(dx, dy) <= ZERO_SEGMENT_THRESHOLD) continue;
 
-        const startLngLat = worldPointToLngLat({ x: start.plotX, z: start.plotY });
-        const endLngLat = worldPointToLngLat({ x: end.plotX, z: end.plotY });
-        if (!startLngLat || !endLngLat) continue;
-        if (
-          Math.abs(startLngLat[0] - endLngLat[0]) <= ZERO_SEGMENT_THRESHOLD &&
-          Math.abs(startLngLat[1] - endLngLat[1]) <= ZERO_SEGMENT_THRESHOLD
-        ) {
-          continue;
-        }
-
-        segments.push({
-          type: "Feature",
-          geometry: {
-            type: "LineString",
-            coordinates: [startLngLat, endLngLat],
-          },
-          properties: {
-            ts: end.ts,
-            speedMph:
-              typeof end.speedMph === "number"
-                ? end.speedMph
-                : typeof start.speedMph === "number"
-                  ? start.speedMph
-                  : null,
-          },
-        });
+      const startLngLat = worldPointToLngLat({ x: start.mapX, z: start.mapY });
+      const endLngLat = worldPointToLngLat({ x: end.mapX, z: end.mapY });
+      if (!startLngLat || !endLngLat) continue;
+      if (
+        Math.abs(startLngLat[0] - endLngLat[0]) <= ZERO_SEGMENT_THRESHOLD &&
+        Math.abs(startLngLat[1] - endLngLat[1]) <= ZERO_SEGMENT_THRESHOLD
+      ) {
+        continue;
       }
+
+      segments.push({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [startLngLat, endLngLat],
+        },
+        properties: {
+          ts: end.ts,
+          speedMph:
+            typeof end.speedMph === "number"
+              ? end.speedMph
+              : typeof start.speedMph === "number"
+                ? start.speedMph
+                : null,
+        },
+      });
     }
 
     const cappedSegments =
@@ -1030,7 +749,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         ? segments.slice(segments.length - MAX_TRACK_SEGMENTS)
         : segments;
     return { type: "FeatureCollection", features: cappedSegments };
-  }, [extent, selectedUserId, trailVersion, worldPointToLngLat]);
+  }, [extent, rawTrackPoints, worldPointToLngLat]);
 
   useEffect(() => {
     trackFeatureCollectionRef.current = trackFeatureCollection;
