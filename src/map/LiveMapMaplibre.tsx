@@ -8,9 +8,21 @@ import maplibregl, {
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
 import { usePlayerTrack, type PlayerTrackPoint } from "../hooks/usePlayerTrack";
-import { mapXYToLngLat, type MapExtent } from "./coords";
+import {
+  buildWorldToMapLinear,
+  worldToLngLat,
+  type MapExtent,
+  type WorldToMapLinear,
+  type WorldToMapSample,
+} from "./coords";
 import { getRoleColor } from "../utils/roleColor";
-import { STOPS_LAYER_ID, STOPS_SOURCE_ID, stopsGeoJson } from "./stops";
+import {
+  STOPS_LAYER_ID,
+  STOPS_SOURCE_ID,
+  buildStopsGeoJson,
+  stopsWorld,
+  stopsWorldBounds,
+} from "./stops";
 
 export type LiveMapPlayer = {
   userId: number;
@@ -244,6 +256,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const hasUserInteractedRef = useRef(false);
   const selectedUserIdRef = useRef<number | null>(selectedUserId);
   const onSelectUserIdRef = useRef(onSelectUserId);
+  const showStopsRef = useRef(showStops);
   const hoverRef = useRef<HoverState | null>(null);
   const stopHoverRef = useRef<StopHoverState | null>(null);
   const handledCenterRequestRef = useRef<string | null>(null);
@@ -260,6 +273,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   });
+  const stopsFeatureCollectionRef = useRef<
+    GeoJSON.FeatureCollection<GeoJSON.Point, { name: string; route: string }>
+  >({
+    type: "FeatureCollection",
+    features: [],
+  });
+  const didLogWorldToLngLatSampleRef = useRef(false);
   const extentAspectRef = useRef(1);
   const { points: mapTrackPoints } = usePlayerTrack(serverId, selectedUserId);
   const [rawTrackPoints, setRawTrackPoints] = useState<PlayerTrackPoint[]>([]);
@@ -449,6 +469,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [onSelectUserId]);
 
   useEffect(() => {
+    showStopsRef.current = showStops;
+  }, [showStops]);
+
+  useEffect(() => {
     if (!serverId || selectedUserId === null) {
       setRawTrackPoints([]);
     }
@@ -473,6 +497,50 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     playerByIdRef.current = playerById;
   }, [playerById]);
 
+  const worldToMapSamples = useMemo<WorldToMapSample[]>(() => {
+    const samples: WorldToMapSample[] = [];
+    for (const player of players) {
+      const worldX = player.position?.x;
+      const worldZ = player.position?.y;
+      const mapX = player.position?.mapX;
+      const mapY = player.position?.mapY;
+      if (
+        typeof worldX !== "number" ||
+        typeof worldZ !== "number" ||
+        typeof mapX !== "number" ||
+        typeof mapY !== "number"
+      ) {
+        continue;
+      }
+      if (
+        !Number.isFinite(worldX) ||
+        !Number.isFinite(worldZ) ||
+        !Number.isFinite(mapX) ||
+        !Number.isFinite(mapY)
+      ) {
+        continue;
+      }
+      samples.push({ worldX, worldZ, mapX, mapY });
+    }
+    return samples;
+  }, [players]);
+
+  const worldToMapLinear = useMemo<WorldToMapLinear | null>(
+    () => buildWorldToMapLinear(worldToMapSamples),
+    [worldToMapSamples]
+  );
+
+  const worldPointToLngLat = useCallback(
+    (point: { x: number; z: number }): [number, number] | null => {
+      if (!extent) return null;
+      return worldToLngLat(point, extent, {
+        linear: worldToMapLinear,
+        fallbackBounds: stopsWorldBounds,
+      });
+    },
+    [extent, worldToMapLinear]
+  );
+
   const featureCollection = useMemo<
     GeoJSON.FeatureCollection<GeoJSON.Point, PlayerFeatureProperties>
   >(() => {
@@ -481,9 +549,27 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       .map((player) => {
         const mapX = player.position?.mapX;
         const mapY = player.position?.mapY;
-        if (typeof mapX !== "number" || typeof mapY !== "number") return null;
-        if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-        const [lng, lat] = mapXYToLngLat(mapX, mapY, extent);
+        const worldX = player.position?.x;
+        const worldZ = player.position?.y;
+
+        let coords: [number, number] | null = null;
+        if (
+          typeof mapX === "number" &&
+          typeof mapY === "number" &&
+          Number.isFinite(mapX) &&
+          Number.isFinite(mapY)
+        ) {
+          coords = worldPointToLngLat({ x: mapX, z: mapY });
+        } else if (
+          typeof worldX === "number" &&
+          typeof worldZ === "number" &&
+          Number.isFinite(worldX) &&
+          Number.isFinite(worldZ)
+        ) {
+          coords = worldPointToLngLat({ x: worldX, z: worldZ });
+        }
+        if (!coords) return null;
+        const [lng, lat] = coords;
         const isPassenger = player.role === "Passenger" || player.team === "Passenger";
         const color = isPassenger
           ? "#ffffff"
@@ -496,7 +582,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       })
       .filter(Boolean) as GeoJSON.Feature<GeoJSON.Point, PlayerFeatureProperties>[];
     return { type: "FeatureCollection", features };
-  }, [players, extent]);
+  }, [players, extent, worldPointToLngLat]);
 
   useEffect(() => {
     featureCollectionRef.current = featureCollection;
@@ -521,8 +607,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const dy = end.mapY - start.mapY;
       if (Math.hypot(dx, dy) <= ZERO_SEGMENT_THRESHOLD) continue;
 
-      const startLngLat = mapXYToLngLat(start.mapX, start.mapY, extent);
-      const endLngLat = mapXYToLngLat(end.mapX, end.mapY, extent);
+      const startLngLat = worldPointToLngLat({ x: start.mapX, z: start.mapY });
+      const endLngLat = worldPointToLngLat({ x: end.mapX, z: end.mapY });
+      if (!startLngLat || !endLngLat) continue;
       if (
         Math.abs(startLngLat[0] - endLngLat[0]) <= ZERO_SEGMENT_THRESHOLD &&
         Math.abs(startLngLat[1] - endLngLat[1]) <= ZERO_SEGMENT_THRESHOLD
@@ -553,7 +640,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         ? segments.slice(segments.length - MAX_TRACK_SEGMENTS)
         : segments;
     return { type: "FeatureCollection", features: cappedSegments };
-  }, [extent, rawTrackPoints]);
+  }, [extent, rawTrackPoints, worldPointToLngLat]);
 
   useEffect(() => {
     trackFeatureCollectionRef.current = trackFeatureCollection;
@@ -564,6 +651,70 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       source.setData(trackFeatureCollection);
     }
   }, [mapReady, mapRef, trackFeatureCollection, extent]);
+
+  const stopsFeatureCollection = useMemo(
+    () => buildStopsGeoJson((point) => worldPointToLngLat(point)),
+    [worldPointToLngLat]
+  );
+
+  useEffect(() => {
+    stopsFeatureCollectionRef.current = stopsFeatureCollection;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource(STOPS_SOURCE_ID) as GeoJSONSource | undefined;
+    if (source) {
+      source.setData(stopsFeatureCollection);
+    }
+  }, [mapReady, mapRef, stopsFeatureCollection]);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (!extent || didLogWorldToLngLatSampleRef.current) return;
+
+    const samplePlayer = players.find((player) => {
+      const mapX = player.position?.mapX;
+      const mapY = player.position?.mapY;
+      return (
+        typeof mapX === "number" &&
+        typeof mapY === "number" &&
+        Number.isFinite(mapX) &&
+        Number.isFinite(mapY)
+      );
+    });
+    const sampleStop = stopsWorld[0];
+    if (!samplePlayer || !sampleStop) return;
+
+    const playerPoint = {
+      x: samplePlayer.position?.x ?? samplePlayer.position?.mapX ?? 0,
+      z: samplePlayer.position?.y ?? samplePlayer.position?.mapY ?? 0,
+    };
+    if (!Number.isFinite(playerPoint.x) || !Number.isFinite(playerPoint.z)) return;
+
+    const playerLngLat = worldPointToLngLat(playerPoint);
+    const stopLngLat = worldPointToLngLat({ x: sampleStop.x, z: sampleStop.z });
+    if (!playerLngLat || !stopLngLat) return;
+
+    const withinBounds = (lngLat: [number, number]) =>
+      lngLat[0] >= extent.minLng &&
+      lngLat[0] <= extent.maxLng &&
+      lngLat[1] >= extent.minLat &&
+      lngLat[1] <= extent.maxLat;
+
+    console.debug("[map] worldToLngLat sample", {
+      player: {
+        world: playerPoint,
+        lngLat: playerLngLat,
+        withinMapBounds: withinBounds(playerLngLat),
+      },
+      stop: {
+        world: { x: sampleStop.x, z: sampleStop.z },
+        lngLat: stopLngLat,
+        withinMapBounds: withinBounds(stopLngLat),
+      },
+      mapBounds: extent,
+    });
+    didLogWorldToLngLatSampleRef.current = true;
+  }, [extent, players, worldPointToLngLat]);
 
   const updateHoverState = useCallback((next: HoverState | null) => {
     const prev = hoverRef.current;
@@ -607,14 +758,29 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, []);
 
   const getPlayerCoords = useCallback((userId: number) => {
-    if (!extent) return null;
     const player = playerByIdRef.current.get(userId);
     const mapX = player?.position?.mapX;
     const mapY = player?.position?.mapY;
-    if (typeof mapX !== "number" || typeof mapY !== "number") return null;
-    if (!Number.isFinite(mapX) || !Number.isFinite(mapY)) return null;
-    return mapXYToLngLat(mapX, mapY, extent);
-  }, [extent]);
+    const worldX = player?.position?.x;
+    const worldZ = player?.position?.y;
+    if (
+      typeof mapX === "number" &&
+      typeof mapY === "number" &&
+      Number.isFinite(mapX) &&
+      Number.isFinite(mapY)
+    ) {
+      return worldPointToLngLat({ x: mapX, z: mapY });
+    }
+    if (
+      typeof worldX === "number" &&
+      typeof worldZ === "number" &&
+      Number.isFinite(worldX) &&
+      Number.isFinite(worldZ)
+    ) {
+      return worldPointToLngLat({ x: worldX, z: worldZ });
+    }
+    return null;
+  }, [worldPointToLngLat]);
 
   const centerRequestUserId = centerOnUserRequest?.userId ?? null;
   const centerRequestNonce = centerOnUserRequest?.nonce ?? null;
@@ -1042,14 +1208,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
       map.addSource(STOPS_SOURCE_ID, {
         type: "geojson",
-        data: stopsGeoJson,
+        data: stopsFeatureCollectionRef.current,
       });
       map.addLayer({
         id: STOPS_LAYER_ID,
         type: "circle",
         source: STOPS_SOURCE_ID,
         layout: {
-          visibility: showStops ? "visible" : "none",
+          visibility: showStopsRef.current ? "visible" : "none",
         },
         paint: {
           "circle-radius": [
@@ -1188,7 +1354,6 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     scheduleAutoFit,
     containerReady,
     startEnsureInitialFit,
-    showStops,
     stopFillColor,
     stopStrokeColor,
   ]);
