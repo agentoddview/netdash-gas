@@ -139,6 +139,46 @@
   gap: 8px;
 }
 
+.busHero {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+
+.busHeroImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.busHeroPlaceholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.live-player-menu--light .busHero {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.live-player-menu--light .busHeroPlaceholder {
+  color: rgba(15, 23, 42, 0.45);
+}
+
 .live-player-menu__stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

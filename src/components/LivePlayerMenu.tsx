@@ -3,6 +3,7 @@ import { Check, Copy, Crosshair, X } from "lucide-react";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { useAvatar } from "../hooks/useAvatar";
+import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
 import { nameColorForPlayer } from "../utils/nameColor";
 import { Avatar } from "./Avatar";
 import "./LivePlayerMenu.css";
@@ -17,23 +18,6 @@ export type LivePlayerMenuProps = {
 };
 
 const hasValue = (value: string | null | undefined) => typeof value === "string" && value.trim().length > 0;
-
-const formatBusName = (value: string | null | undefined): string | null => {
-  if (!hasValue(value)) return null;
-  const raw = (value ?? "").trim();
-  const cleaned = raw.replace(/^bus:/i, "");
-  const token = cleaned.split(":").filter(Boolean).at(-1) ?? cleaned;
-  const spaced = token
-    .replace(/[_-]+/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .trim();
-  if (!spaced) return raw;
-  return spaced
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((segment) => (/[a-z]/.test(segment) ? `${segment.charAt(0).toUpperCase()}${segment.slice(1)}` : segment))
-    .join(" ");
-};
 
 const formatCash = (value: number | null | undefined) => {
   if (typeof value !== "number" || !Number.isFinite(value)) return "N/A";
@@ -88,7 +72,8 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   const vehicleValue = player?.vehicle === null || player?.vehicle === undefined || player.vehicle === ""
     ? "N/A"
     : String(player.vehicle);
-  const busValue = formatBusName(player?.bus) ?? "N/A";
+  const busValue = prettifyBusName(player?.bus) ?? "N/A";
+  const busImageSrc = getBusImageSrc(player?.bus ?? null);
   const roleValue = hasValue(player?.team) ? player?.team?.trim() : hasValue(player?.role) ? player?.role?.trim() : "N/A";
   const rankValue = hasValue(player?.rank) ? player?.rank?.trim() : "N/A";
   const hasMapCoordinates =
@@ -207,6 +192,14 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
               <p className="live-player-menu__tile-value">Vehicle {vehicleValue}</p>
               <p className="live-player-menu__tile-subtle">Bus {busValue}</p>
             </article>
+          </section>
+
+          <section className="busHero" aria-label="Bus photo preview">
+            {busImageSrc ? (
+              <img className="busHeroImg" src={busImageSrc} alt={busValue === "N/A" ? "Bus image" : `${busValue} bus`} />
+            ) : (
+              <div className="busHeroPlaceholder">No bus image</div>
+            )}
           </section>
 
           <section className="live-player-menu__stats-grid">
