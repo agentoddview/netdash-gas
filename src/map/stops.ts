@@ -1,5 +1,5 @@
 import stopsData from "../assets/stops.json";
-import type { WorldBounds, WorldPoint } from "./coords";
+import type { WorldPoint } from "./coords";
 
 export type Stop = {
   name: string;
@@ -19,21 +19,6 @@ export const STOPS_SOURCE_ID = "netdash-stops-src";
 export const STOPS_LAYER_ID = "netdash-stops-layer";
 
 export const stopsWorld = stopsData as Stop[];
-
-export const stopsWorldBounds: WorldBounds = stopsWorld.reduce(
-  (acc, stop) => ({
-    minX: Math.min(acc.minX, stop.x),
-    maxX: Math.max(acc.maxX, stop.x),
-    minZ: Math.min(acc.minZ, stop.z),
-    maxZ: Math.max(acc.maxZ, stop.z),
-  }),
-  {
-    minX: Number.POSITIVE_INFINITY,
-    maxX: Number.NEGATIVE_INFINITY,
-    minZ: Number.POSITIVE_INFINITY,
-    maxZ: Number.NEGATIVE_INFINITY,
-  }
-);
 
 const EMPTY_GEOJSON: GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties> = {
   type: "FeatureCollection",

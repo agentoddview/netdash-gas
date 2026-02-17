@@ -1,3 +1,5 @@
+import { WORLD_BOUNDS } from "./worldBounds";
+
 export type MapExtent = {
   minLng: number;
   maxLng: number;
@@ -157,11 +159,11 @@ export const worldToMapXY = (
   }
 
   const bounds = opts?.fallbackBounds ?? null;
-  if (!bounds) return null;
-  const spanX = Math.max(1e-6, bounds.maxX - bounds.minX);
-  const spanZ = Math.max(1e-6, bounds.maxZ - bounds.minZ);
-  const mappedX = (point.x - bounds.minX) / spanX;
-  const mappedY = 1 - (point.z - bounds.minZ) / spanZ;
+  const resolvedBounds = bounds ?? WORLD_BOUNDS;
+  const spanX = Math.max(1e-6, resolvedBounds.maxX - resolvedBounds.minX);
+  const spanZ = Math.max(1e-6, resolvedBounds.maxZ - resolvedBounds.minZ);
+  const mappedX = (point.x - resolvedBounds.minX) / spanX;
+  const mappedY = 1 - (point.z - resolvedBounds.minZ) / spanZ;
   return [clamp01(mappedX), clamp01(mappedY)];
 };
 

@@ -22,8 +22,8 @@ import {
   buildStopsGeoJson,
   type StopFeatureProperties,
   stopsWorld,
-  stopsWorldBounds,
 } from "./stops";
+import { WORLD_BOUNDS } from "./worldBounds";
 
 export type LiveMapPlayer = {
   userId: number;
@@ -670,7 +670,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     return buildStopsGeoJson((point) =>
       worldToLngLat(point, extent, {
         linear: worldToMapLinear,
-        fallbackBounds: stopsWorldBounds,
+        fallbackBounds: WORLD_BOUNDS,
       })
     );
   }, [extent, worldToMapLinear]);
@@ -774,6 +774,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           : null,
       transform: {
         linear: worldToMapLinear,
+        fallbackBounds: WORLD_BOUNDS,
       },
       mapBounds: extent,
     });
