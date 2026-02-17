@@ -406,13 +406,12 @@
 .live-player-menu__footer {
   margin-top: auto;
   padding-top: 6px;
-  position: sticky;
-  bottom: 0;
-  background: linear-gradient(180deg, rgba(2, 6, 23, 0), rgba(2, 6, 23, 0.92) 50%);
+  position: static;
+  background: none;
 }
 
 .live-player-menu--light .live-player-menu__footer {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(243, 247, 255, 0.96) 50%);
+  background: none;
 }
 
 .live-player-menu__view-btn {
