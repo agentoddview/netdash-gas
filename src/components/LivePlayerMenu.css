@@ -41,9 +41,6 @@
   min-height: 0;
 }
 
-.live-player-menu__scroll-footer {
-  margin-top: 12px;
-}
 
 .live-player-menu__scroll::-webkit-scrollbar {
   width: 6px;
@@ -404,10 +401,8 @@
 }
 
 .live-player-menu__footer {
-  margin-top: auto;
+  margin-top: 12px;
   padding-top: 6px;
-  position: static;
-  background: none;
 }
 
 .live-player-menu--light .live-player-menu__footer {

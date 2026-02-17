@@ -189,15 +189,16 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
       </header>
 
       <div className="live-player-menu__scroll">
-        {!player ? (
-          <div className="live-player-menu__empty">
-            <p className="live-player-menu__empty-title">Select a player on the map to view details</p>
-            <p className="live-player-menu__empty-copy">
-              Click a map dot or any player row to open route, vehicle, location, and live stats.
-            </p>
-          </div>
-        ) : (
-          <div className="live-player-menu__scroll-content">
+        <div className="live-player-menu__scroll-content">
+          {!player ? (
+            <div className="live-player-menu__empty">
+              <p className="live-player-menu__empty-title">Select a player on the map to view details</p>
+              <p className="live-player-menu__empty-copy">
+                Click a map dot or any player row to open route, vehicle, location, and live stats.
+              </p>
+            </div>
+          ) : (
+            <>
             <div className="live-player-menu__scroll-surface">
               <section className="busHero busHero--sticky" aria-label="Bus photo preview">
                 {busImageSrc ? (
@@ -291,19 +292,20 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
                 </button>
               ) : null}
             </section>
-          </div>
-        )}
+            </>
+          )}
 
-        <footer className="live-player-menu__footer live-player-menu__scroll-footer">
-          <button
-            type="button"
-            className="live-player-menu__view-btn"
-            onClick={onViewPage}
-            disabled={!player}
-          >
-            View Page
-          </button>
-        </footer>
+          <footer className="live-player-menu__footer">
+            <button
+              type="button"
+              className="live-player-menu__view-btn"
+              onClick={onViewPage}
+              disabled={!player}
+            >
+              View Page
+            </button>
+          </footer>
+        </div>
       </div>
     </section>
   );
