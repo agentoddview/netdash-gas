@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "gen:stops": "tsx tools/parseStopsFromLua.ts",
+    "gen:stops": "tsx tools/genStops.ts",
     "prebuild": "node scripts/generateMapImages.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

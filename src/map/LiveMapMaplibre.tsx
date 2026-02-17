@@ -20,6 +20,7 @@ import {
   STOPS_LAYER_ID,
   STOPS_SOURCE_ID,
   buildStopsGeoJson,
+  type StopFeatureProperties,
   stopsWorld,
   stopsWorldBounds,
 } from "./stops";
@@ -69,7 +70,7 @@ type HoverState = {
 
 type StopHoverState = {
   name: string;
-  route: string;
+  routesText: string;
   x: number;
   y: number;
 };
@@ -274,7 +275,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     features: [],
   });
   const stopsFeatureCollectionRef = useRef<
-    GeoJSON.FeatureCollection<GeoJSON.Point, { name: string; route: string }>
+    GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
   >({
     type: "FeatureCollection",
     features: [],
@@ -748,7 +749,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const moved =
       !prev ||
       prev.name !== next.name ||
-      prev.route !== next.route ||
+      prev.routesText !== next.routesText ||
       Math.abs(prev.x - next.x) > 4 ||
       Math.abs(prev.y - next.y) > 4;
     if (moved) {
@@ -1002,20 +1003,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const feature = event.features?.[0];
       if (!feature) return null;
       const nameRaw = feature.properties?.name;
-      const routeRaw = feature.properties?.route;
+      const routesTextRaw = feature.properties?.routesText;
+      const routesRaw = feature.properties?.routes;
       const name =
         typeof nameRaw === "string" && nameRaw.trim().length > 0
           ? nameRaw
           : typeof nameRaw === "number" && Number.isFinite(nameRaw)
             ? String(nameRaw)
             : "Unknown stop";
-      const route =
-        typeof routeRaw === "string" && routeRaw.trim().length > 0
-          ? routeRaw
-          : typeof routeRaw === "number" && Number.isFinite(routeRaw)
-            ? String(routeRaw)
+      const routesFromArray =
+        Array.isArray(routesRaw) &&
+        routesRaw.every((value) => typeof value === "string")
+          ? routesRaw.join(", ")
+          : "";
+      const routesText =
+        typeof routesTextRaw === "string" && routesTextRaw.trim().length > 0
+          ? routesTextRaw
+          : routesFromArray.trim().length > 0
+            ? routesFromArray
             : "Unknown";
-      return { name, route, x: event.point.x, y: event.point.y };
+      return { name, routesText, x: event.point.x, y: event.point.y };
     };
 
     const handleStopEnter = (event: MapLayerMouseEvent) => {
@@ -1447,7 +1454,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
               <span className="username-link">{stopHoverState.name}</span>
             </div>
             <div className="tooltip-row">
-              <span className="pill">Route: {stopHoverState.route}</span>
+              <span className="pill">Routes: {stopHoverState.routesText}</span>
             </div>
           </div>
         ) : null}

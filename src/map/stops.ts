@@ -2,20 +2,21 @@ import stopsData from "../assets/stops.json";
 import type { WorldBounds, WorldPoint } from "./coords";
 
 export type Stop = {
-  route: string;
   name: string;
+  routes: string[];
   x: number;
   y: number;
   z: number;
 };
 
-type StopFeatureProperties = {
+export type StopFeatureProperties = {
   name: string;
-  route: string;
+  routes: string[];
+  routesText: string;
 };
 
-export const STOPS_SOURCE_ID = "stops";
-export const STOPS_LAYER_ID = "stops-layer";
+export const STOPS_SOURCE_ID = "netdash-stops";
+export const STOPS_LAYER_ID = "netdash-stops-circles";
 
 export const stopsWorld = stopsData as Stop[];
 
@@ -39,13 +40,24 @@ const EMPTY_GEOJSON: GeoJSON.FeatureCollection<GeoJSON.Point, StopFeaturePropert
   features: [],
 };
 
-export const buildStopsGeoJson = (toLngLat: (point: WorldPoint) => [number, number] | null) => {
+const sortRoutes = (routes: string[]) =>
+  [...routes].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+export const buildStopsGeoJson = (
+  toLngLat: (point: WorldPoint) => [number, number] | null
+): GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties> => {
   if (stopsWorld.length === 0) return EMPTY_GEOJSON;
 
   const features: GeoJSON.Feature<GeoJSON.Point, StopFeatureProperties>[] = [];
   for (const stop of stopsWorld) {
     const lngLat = toLngLat({ x: stop.x, z: stop.z });
     if (!lngLat) continue;
+
+    const routes = sortRoutes(
+      stop.routes.filter((route) => typeof route === "string" && route.trim().length > 0)
+    );
+    const routesText = routes.length > 0 ? routes.join(", ") : "Unknown";
+
     features.push({
       type: "Feature",
       geometry: {
@@ -54,7 +66,8 @@ export const buildStopsGeoJson = (toLngLat: (point: WorldPoint) => [number, numb
       },
       properties: {
         name: stop.name,
-        route: stop.route,
+        routes,
+        routesText,
       },
     });
   }
@@ -62,5 +75,5 @@ export const buildStopsGeoJson = (toLngLat: (point: WorldPoint) => [number, numb
   return {
     type: "FeatureCollection",
     features,
-  } as GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>;
+  };
 };
