@@ -170,25 +170,25 @@ type RouteRunVertex = {
   ts: number;
 };
 
-const getRouteRunSpeedColorExpression = (
-  themeMode: "light" | "dark"
-): ExpressionSpecification => [
-    "interpolate",
-    ["linear"],
-    ["coalesce", ["get", "speedMph"], 0],
-    0,
-    themeMode === "light" ? "#14b8a6" : "#2dd4bf",
-    10,
-    themeMode === "light" ? "#22c55e" : "#4ade80",
-    20,
-    themeMode === "light" ? "#eab308" : "#fde047",
-    30,
-    themeMode === "light" ? "#f97316" : "#fb923c",
-    40,
-    themeMode === "light" ? "#ef4444" : "#f87171",
-    55,
-    themeMode === "light" ? "#a855f7" : "#c084fc",
-  ];
+const ROUTE_RUN_SPEED_COLOR_EXPRESSION: ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["coalesce", ["get", "speedMph"], 0],
+  0,
+  "#ef4444",
+  5,
+  "#f97316",
+  12,
+  "#fb923c",
+  20,
+  "#fde047",
+  30,
+  "#4ade80",
+  40,
+  "#22d3ee",
+  55,
+  "#3b82f6",
+];
 
 const downsampleRouteRunVertices = (
   vertices: RouteRunVertex[],
@@ -1365,7 +1365,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.setPaintProperty(
         ROUTE_RUN_LAYER_ID,
         "line-color",
-        getRouteRunSpeedColorExpression(theme)
+        ROUTE_RUN_SPEED_COLOR_EXPRESSION
       );
     }
     if (map.getLayer("players-selected-ring")) {
@@ -1375,7 +1375,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.setPaintProperty(STOPS_LAYER_ID, "circle-color", stopFillColor);
       map.setPaintProperty(STOPS_LAYER_ID, "circle-stroke-color", stopStrokeColor);
     }
-  }, [backgroundColor, highlightColor, mapReady, mapRef, stopFillColor, stopStrokeColor, theme]);
+  }, [backgroundColor, highlightColor, mapReady, mapRef, stopFillColor, stopStrokeColor]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1686,8 +1686,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
               7,
             ],
             "line-blur": 0.6,
-            "line-opacity": 0.88,
-            "line-color": getRouteRunSpeedColorExpression(theme),
+            "line-opacity": 0.85,
+            "line-color": ROUTE_RUN_SPEED_COLOR_EXPRESSION,
           },
         });
       }
