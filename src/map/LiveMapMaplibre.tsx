@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import maplibregl, {
+  type ExpressionSpecification,
   type GeoJSONSource,
   type Map as MapLibreMap,
   type MapLayerMouseEvent,
@@ -85,7 +86,7 @@ type PlayerFeatureProperties = {
 type RouteRunFeatureProperties = {
   runId: string | null;
   routeCode: string | null;
-  speedMph: number | null;
+  speedMph: number;
   ts: number;
 };
 
@@ -135,6 +136,7 @@ const MAX_ZOOM = 20;
 const ROUTE_RUN_SOURCE_ID = "route-run-src";
 const ROUTE_RUN_LAYER_ID = "route-run-layer";
 const MAX_ROUTE_RUN_POINTS = 12_000;
+const MAX_ROUTE_RUN_SEGMENTS = 4000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
 const NORMALIZED_MIN = -0.1;
 const NORMALIZED_MAX = 1.1;
@@ -161,6 +163,57 @@ const createEmptyRouteRunFeatureCollection = (): RouteRunFeatureCollection => ({
   type: "FeatureCollection",
   features: [],
 });
+
+type RouteRunVertex = {
+  coords: [number, number];
+  speedMph: number;
+  ts: number;
+};
+
+const getRouteRunSpeedColorExpression = (
+  themeMode: "light" | "dark"
+): ExpressionSpecification => [
+    "interpolate",
+    ["linear"],
+    ["coalesce", ["get", "speedMph"], 0],
+    0,
+    themeMode === "light" ? "#14b8a6" : "#2dd4bf",
+    10,
+    themeMode === "light" ? "#22c55e" : "#4ade80",
+    20,
+    themeMode === "light" ? "#eab308" : "#fde047",
+    30,
+    themeMode === "light" ? "#f97316" : "#fb923c",
+    40,
+    themeMode === "light" ? "#ef4444" : "#f87171",
+    55,
+    themeMode === "light" ? "#a855f7" : "#c084fc",
+  ];
+
+const downsampleRouteRunVertices = (
+  vertices: RouteRunVertex[],
+  maxVertices: number
+): RouteRunVertex[] => {
+  if (vertices.length <= maxVertices) return vertices;
+  const targetCount = Math.max(2, maxVertices);
+  const step = (vertices.length - 1) / (targetCount - 1);
+  const sampled: RouteRunVertex[] = [];
+  let lastIndex = -1;
+  for (let i = 0; i < targetCount; i += 1) {
+    const index = Math.min(
+      vertices.length - 1,
+      Math.round(i * step)
+    );
+    if (index === lastIndex) continue;
+    sampled.push(vertices[index]);
+    lastIndex = index;
+  }
+  const finalVertex = vertices[vertices.length - 1];
+  if (sampled[sampled.length - 1] !== finalVertex) {
+    sampled.push(finalVertex);
+  }
+  return sampled;
+};
 
 function computeAspectCorrectImageCoords(opts: {
   centerLng: number;
@@ -737,10 +790,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       return createEmptyRouteRunFeatureCollection();
     }
 
-    const coordinates: [number, number][] = [];
+    const vertices: RouteRunVertex[] = [];
     let lastCoordinates: [number, number] | null = null;
-    let lastSpeedMph: number | null = null;
-    let lastTs = 0;
 
     for (const point of activeRouteRunPoints) {
       const mapX = typeof point.mapX === "number" ? point.mapX : null;
@@ -777,35 +828,64 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         continue;
       }
 
-      coordinates.push(lngLat);
-      lastCoordinates = lngLat;
+      const speedMph =
+        typeof point.speedMph === "number" && Number.isFinite(point.speedMph)
+          ? point.speedMph
+          : 0;
+      const ts =
+        typeof point.ts === "number" && Number.isFinite(point.ts)
+          ? point.ts
+          : 0;
 
-      if (typeof point.speedMph === "number" && Number.isFinite(point.speedMph)) {
-        lastSpeedMph = point.speedMph;
-      }
-      if (typeof point.ts === "number" && Number.isFinite(point.ts)) {
-        lastTs = point.ts;
-      }
+      vertices.push({
+        coords: lngLat,
+        speedMph,
+        ts,
+      });
+      lastCoordinates = lngLat;
     }
 
-    if (coordinates.length < 2) {
+    if (vertices.length < 2) {
+      return createEmptyRouteRunFeatureCollection();
+    }
+
+    // MapLibre can't directly color a line by per-vertex property arrays,
+    // so render short segments with averaged speed and color per segment.
+    const sampledVertices = downsampleRouteRunVertices(
+      vertices,
+      MAX_ROUTE_RUN_SEGMENTS + 1
+    );
+    const features: GeoJSON.Feature<GeoJSON.LineString, RouteRunFeatureProperties>[] = [];
+    for (let i = 1; i < sampledVertices.length; i += 1) {
+      const start = sampledVertices[i - 1];
+      const end = sampledVertices[i];
+      if (
+        Math.abs(start.coords[0] - end.coords[0]) <= ZERO_SEGMENT_THRESHOLD &&
+        Math.abs(start.coords[1] - end.coords[1]) <= ZERO_SEGMENT_THRESHOLD
+      ) {
+        continue;
+      }
+      const avgSpeed = (start.speedMph + end.speedMph) / 2;
+      features.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [start.coords, end.coords] },
+        properties: {
+          runId: activeRouteRun?.id ?? null,
+          routeCode: activeRouteRun?.route_code ?? null,
+          speedMph: Number.isFinite(avgSpeed) ? avgSpeed : 0,
+          ts: end.ts || start.ts || 0,
+        },
+      });
+      if (features.length >= MAX_ROUTE_RUN_SEGMENTS) break;
+    }
+
+    if (features.length === 0) {
       return createEmptyRouteRunFeatureCollection();
     }
 
     return {
       type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          geometry: { type: "LineString", coordinates },
-          properties: {
-            runId: activeRouteRun?.id ?? null,
-            routeCode: activeRouteRun?.route_code ?? null,
-            speedMph: lastSpeedMph,
-            ts: lastTs,
-          },
-        },
-      ],
+      features,
     };
   }, [activeRouteRun, activeRouteRunPoints, extent, selectedTrailKey, worldPointToLngLat]);
 
@@ -1282,7 +1362,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.setPaintProperty("bg", "background-color", backgroundColor);
     }
     if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
-      map.setPaintProperty(ROUTE_RUN_LAYER_ID, "line-color", highlightColor);
+      map.setPaintProperty(
+        ROUTE_RUN_LAYER_ID,
+        "line-color",
+        getRouteRunSpeedColorExpression(theme)
+      );
     }
     if (map.getLayer("players-selected-ring")) {
       map.setPaintProperty("players-selected-ring", "circle-stroke-color", highlightColor);
@@ -1291,7 +1375,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.setPaintProperty(STOPS_LAYER_ID, "circle-color", stopFillColor);
       map.setPaintProperty(STOPS_LAYER_ID, "circle-stroke-color", stopStrokeColor);
     }
-  }, [backgroundColor, highlightColor, mapReady, mapRef, stopFillColor, stopStrokeColor]);
+  }, [backgroundColor, highlightColor, mapReady, mapRef, stopFillColor, stopStrokeColor, theme]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1576,6 +1660,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (!map.getSource(ROUTE_RUN_SOURCE_ID)) {
         map.addSource(ROUTE_RUN_SOURCE_ID, {
           type: "geojson",
+          lineMetrics: true,
           data: routeRunFeatureCollectionRef.current,
         });
       }
@@ -1602,7 +1687,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             ],
             "line-blur": 0.6,
             "line-opacity": 0.88,
-            "line-color": highlightColor,
+            "line-color": getRouteRunSpeedColorExpression(theme),
           },
         });
       }
