@@ -408,11 +408,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const trailSeedKeyRef = useRef<string | null>(null);
   const trailSeededRef = useRef(false);
   const extentAspectRef = useRef(1);
-  const { points: mapTrackPoints, loading: mapTrackLoading } = usePlayerTrack(
+  const {
+    points: mapTrackPoints,
+    loading: mapTrackLoading,
+    activeKey: mapTrackActiveKey,
+  } = usePlayerTrack(
     serverId,
     selectedUserId
   );
   const [rawTrackPoints, setRawTrackPoints] = useState<LocalTrackPoint[]>([]);
+  const selectedTrailKey =
+    serverId && selectedUserId !== null ? `${serverId}:${selectedUserId}` : null;
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
@@ -603,27 +609,28 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [showStops]);
 
   useEffect(() => {
-    if (!serverId || selectedUserId === null) {
+    if (!selectedTrailKey) {
       setRawTrackPoints([]);
       trailSeedKeyRef.current = null;
       trailSeededRef.current = false;
       return;
     }
-    const nextKey = `${serverId}:${selectedUserId}`;
+    const nextKey = selectedTrailKey;
     if (trailSeedKeyRef.current !== nextKey) {
       trailSeedKeyRef.current = nextKey;
       trailSeededRef.current = false;
       setRawTrackPoints([]);
     }
-  }, [selectedUserId, serverId]);
+  }, [selectedTrailKey]);
 
   useEffect(() => {
-    if (!serverId || selectedUserId === null) return;
+    if (!selectedTrailKey) return;
+    if (mapTrackActiveKey !== selectedTrailKey) return;
     if (trailSeededRef.current) return;
     if (mapTrackLoading) return;
     setRawTrackPoints(buildSeededTrackPoints(mapTrackPoints));
     trailSeededRef.current = true;
-  }, [mapTrackLoading, mapTrackPoints, selectedUserId, serverId]);
+  }, [mapTrackActiveKey, mapTrackLoading, mapTrackPoints, selectedTrailKey]);
 
   useEffect(() => {
     if (!serverId || selectedUserId === null) return;

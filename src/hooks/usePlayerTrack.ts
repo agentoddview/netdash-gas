@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL ?? "https://api.netransit.net";
@@ -227,18 +227,24 @@ export function usePlayerTrack(
   points: PlayerTrackPoint[];
   loading: boolean;
   error: string | null;
+  activeKey: string | null;
 } {
+  const activeKey = serverId && userId !== null ? `${serverId}:${userId}` : null;
   const [points, setPoints] = useState<PlayerTrackPoint[]>(EMPTY_POINTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastTsRef = useRef<number | null>(null);
 
+  useLayoutEffect(() => {
+    setPoints(EMPTY_POINTS);
+    setLoading(true);
+    setError(null);
+    lastTsRef.current = null;
+  }, [activeKey, minutes]);
+
   useEffect(() => {
     if (!serverId || userId === null) {
-      setPoints(EMPTY_POINTS);
       setLoading(false);
-      setError(null);
-      lastTsRef.current = null;
       return;
     }
 
@@ -246,11 +252,6 @@ export function usePlayerTrack(
     let intervalId: number | null = null;
     let activeController: AbortController | null = null;
     let inFlight = false;
-
-    setPoints(EMPTY_POINTS);
-    setLoading(true);
-    setError(null);
-    lastTsRef.current = null;
 
     const poll = async () => {
       if (cancelled || inFlight) return;
@@ -337,5 +338,5 @@ export function usePlayerTrack(
     };
   }, [minutes, serverId, userId]);
 
-  return { points, loading, error };
+  return { points, loading, error, activeKey };
 }
