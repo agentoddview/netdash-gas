@@ -10,5 +10,5 @@ export const useCurrentRouteRun = (
     queryFn: () => getCurrentRouteRun(serverId as string, userId as number),
     enabled: typeof serverId === "string" && serverId.length > 0 && userId !== null,
     staleTime: 0,
-    refetchInterval: 5000,
+    refetchInterval: 3000,
   });

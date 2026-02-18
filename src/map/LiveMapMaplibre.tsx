@@ -8,9 +8,12 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
+import { isValidVehicle } from "../api/routeRuns";
+import { useCurrentRouteRun } from "../hooks/useCurrentRouteRun";
 import { useRouteRun } from "../hooks/useRouteRun";
 import {
   resolveStableWorldToMapLinear,
+  worldToMapXY,
   worldToLngLat,
   type MapExtent,
   type WorldToMapLinear,
@@ -167,6 +170,15 @@ type RouteRunVertex = {
   coords: [number, number];
   speedMph: number;
   ts: number;
+  mapXY: [number, number] | null;
+};
+
+type RouteRunBuildDebug = {
+  isCurrentRun: boolean;
+  appendedLiveTip: boolean;
+  lastApiPointTs: number | null;
+  liveDotTs: number | null;
+  dotGapNormalized: number | null;
 };
 
 const ROUTE_RUN_SPEED_COLOR_EXPRESSION: ExpressionSpecification = [
@@ -393,8 +405,23 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
-  const { data: selectedRouteRun } = useRouteRun(activeRouteRunId);
-  const activeRouteRun = activeRouteRunId ? selectedRouteRun : null;
+  const { data: currentRouteRun } = useCurrentRouteRun(serverId, selectedUserId);
+  const isCurrentRouteRunActive =
+    activeRouteRunId !== null &&
+    currentRouteRun !== null &&
+    currentRouteRun !== undefined &&
+    currentRouteRun.id === activeRouteRunId;
+  const shouldFetchRouteRunDetail =
+    activeRouteRunId !== null && !isCurrentRouteRunActive;
+  const { data: selectedRouteRun } = useRouteRun(activeRouteRunId, {
+    enabled: shouldFetchRouteRunDetail,
+    refetchIntervalMs: false,
+  });
+  const activeRouteRun = activeRouteRunId
+    ? isCurrentRouteRunActive
+      ? currentRouteRun
+      : selectedRouteRun
+    : null;
   const activeRouteRunPoints = useMemo(() => {
     const points = activeRouteRun?.points ?? [];
     if (points.length <= MAX_ROUTE_RUN_POINTS) return points;
@@ -700,6 +727,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [extent, worldToMapLinear]
   );
 
+  const worldPointToMapXY = useCallback(
+    (point: { x: number; z: number }): [number, number] | null =>
+      worldToMapXY(point, {
+        linear: worldToMapLinear,
+      }),
+    [worldToMapLinear]
+  );
+
 
   useEffect(() => {
     if (!import.meta.env.DEV || !extentReady) return;
@@ -781,13 +816,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
   }, [featureCollection, mapReady, mapRef]);
 
-  const routeRunFeatureCollection = useMemo<RouteRunFeatureCollection>(() => {
+  const routeRunBuild = useMemo<{
+    featureCollection: RouteRunFeatureCollection;
+    debug: RouteRunBuildDebug;
+  }>(() => {
+    const emptyCollection = createEmptyRouteRunFeatureCollection();
+    const emptyDebug: RouteRunBuildDebug = {
+      isCurrentRun: false,
+      appendedLiveTip: false,
+      lastApiPointTs: null,
+      liveDotTs: null,
+      dotGapNormalized: null,
+    };
     if (!extent || !selectedTrailKey || activeRouteRunPoints.length < 2) {
-      return createEmptyRouteRunFeatureCollection();
+      return { featureCollection: emptyCollection, debug: emptyDebug };
     }
 
     const vertices: RouteRunVertex[] = [];
     let lastCoordinates: [number, number] | null = null;
+    let lastApiPointTs: number | null = null;
+    let lastApiPointMapXY: [number, number] | null = null;
 
     for (const point of activeRouteRunPoints) {
       const mapX = typeof point.mapX === "number" ? point.mapX : null;
@@ -796,6 +844,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const worldZ = typeof point.z === "number" ? point.z : null;
 
       let lngLat: [number, number] | null = null;
+      let mapXY: [number, number] | null = null;
       if (
         mapX !== null &&
         mapY !== null &&
@@ -804,6 +853,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         isLikelyNormalizedCoord(mapX) &&
         isLikelyNormalizedCoord(mapY)
       ) {
+        mapXY = [mapX, mapY];
         lngLat = worldPointToLngLat({ x: mapX, z: mapY });
       } else if (
         worldX !== null &&
@@ -811,6 +861,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         Number.isFinite(worldX) &&
         Number.isFinite(worldZ)
       ) {
+        mapXY = worldPointToMapXY({ x: worldX, z: worldZ });
         lngLat = worldPointToLngLat({ x: worldX, z: worldZ });
       }
 
@@ -837,16 +888,93 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         coords: lngLat,
         speedMph,
         ts,
+        mapXY,
       });
+      if (ts > 0) {
+        lastApiPointTs = ts;
+      }
+      if (mapXY) {
+        lastApiPointMapXY = mapXY;
+      }
       lastCoordinates = lngLat;
     }
 
-    if (vertices.length < 2) {
-      return createEmptyRouteRunFeatureCollection();
+    const selectedPlayer =
+      selectedUserId === null
+        ? null
+        : players.find((player) => player.userId === selectedUserId) ?? null;
+    const liveDotMapX = selectedPlayer?.position?.mapX;
+    const liveDotMapY = selectedPlayer?.position?.mapY;
+    const hasLiveDotPosition =
+      typeof liveDotMapX === "number" &&
+      typeof liveDotMapY === "number" &&
+      Number.isFinite(liveDotMapX) &&
+      Number.isFinite(liveDotMapY) &&
+      isLikelyNormalizedCoord(liveDotMapX) &&
+      isLikelyNormalizedCoord(liveDotMapY);
+    const liveDotMapXY: [number, number] | null = hasLiveDotPosition
+      ? [liveDotMapX, liveDotMapY]
+      : null;
+    const liveDotTs = hasLiveDotPosition ? Date.now() : null;
+    const shouldAppendLiveTip =
+      isCurrentRouteRunActive &&
+      currentRouteRun !== null &&
+      currentRouteRun !== undefined &&
+      isValidVehicle(currentRouteRun.vehicle) &&
+      hasLiveDotPosition;
+    let appendedLiveTip = false;
+    if (shouldAppendLiveTip && liveDotMapXY && liveDotTs !== null) {
+      const liveDotLngLat = worldPointToLngLat({
+        x: liveDotMapXY[0],
+        z: liveDotMapXY[1],
+      });
+      if (liveDotLngLat) {
+        const selectedPlayerSpeed =
+          typeof selectedPlayer?.speedMph === "number"
+            ? selectedPlayer.speedMph
+            : typeof selectedPlayer?.speed === "number"
+              ? selectedPlayer.speed
+              : 0;
+        const speedMph = Number.isFinite(selectedPlayerSpeed)
+          ? selectedPlayerSpeed
+          : 0;
+        const needsInsert =
+          vertices.length === 0 ||
+          Math.abs(vertices[vertices.length - 1].coords[0] - liveDotLngLat[0]) >
+            ZERO_SEGMENT_THRESHOLD ||
+          Math.abs(vertices[vertices.length - 1].coords[1] - liveDotLngLat[1]) >
+            ZERO_SEGMENT_THRESHOLD;
+        if (needsInsert) {
+          vertices.push({
+            coords: liveDotLngLat,
+            speedMph,
+            ts: liveDotTs,
+            mapXY: liveDotMapXY,
+          });
+        }
+        appendedLiveTip = true;
+      }
     }
 
-    // MapLibre can't directly color a line by per-vertex property arrays,
-    // so render short segments with averaged speed and color per segment.
+    if (vertices.length < 2) {
+      return {
+        featureCollection: emptyCollection,
+        debug: {
+          isCurrentRun: isCurrentRouteRunActive,
+          appendedLiveTip,
+          lastApiPointTs,
+          liveDotTs,
+          dotGapNormalized:
+            liveDotMapXY && lastApiPointMapXY
+              ? Math.hypot(
+                  liveDotMapXY[0] - lastApiPointMapXY[0],
+                  liveDotMapXY[1] - lastApiPointMapXY[1]
+                )
+              : null,
+        },
+      };
+    }
+
     const sampledVertices = downsampleRouteRunVertices(
       vertices,
       MAX_ROUTE_RUN_SEGMENTS + 1
@@ -876,14 +1004,56 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
 
     if (features.length === 0) {
-      return createEmptyRouteRunFeatureCollection();
+      return {
+        featureCollection: emptyCollection,
+        debug: {
+          isCurrentRun: isCurrentRouteRunActive,
+          appendedLiveTip,
+          lastApiPointTs,
+          liveDotTs,
+          dotGapNormalized:
+            liveDotMapXY && lastApiPointMapXY
+              ? Math.hypot(
+                  liveDotMapXY[0] - lastApiPointMapXY[0],
+                  liveDotMapXY[1] - lastApiPointMapXY[1]
+                )
+              : null,
+        },
+      };
     }
 
     return {
-      type: "FeatureCollection",
-      features,
+      featureCollection: {
+        type: "FeatureCollection",
+        features,
+      },
+      debug: {
+        isCurrentRun: isCurrentRouteRunActive,
+        appendedLiveTip,
+        lastApiPointTs,
+        liveDotTs,
+        dotGapNormalized:
+          liveDotMapXY && lastApiPointMapXY
+            ? Math.hypot(
+                liveDotMapXY[0] - lastApiPointMapXY[0],
+                liveDotMapXY[1] - lastApiPointMapXY[1]
+              )
+            : null,
+      },
     };
-  }, [activeRouteRun, activeRouteRunPoints, extent, selectedTrailKey, worldPointToLngLat]);
+  }, [
+    activeRouteRun,
+    activeRouteRunPoints,
+    currentRouteRun,
+    extent,
+    isCurrentRouteRunActive,
+    players,
+    selectedTrailKey,
+    selectedUserId,
+    worldPointToLngLat,
+    worldPointToMapXY,
+  ]);
+  const routeRunFeatureCollection = routeRunBuild.featureCollection;
 
   const writeRouteRunGeojson = useCallback(
     (token: number, label: string, data: RouteRunFeatureCollection) => {
@@ -944,6 +1114,29 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     routeRunFeatureCollectionRef.current = routeRunFeatureCollection;
     writeRouteRunGeojson(activeSelectionToken, "run-update", routeRunFeatureCollection);
   }, [activeSelectionToken, routeRunFeatureCollection, writeRouteRunGeojson]);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (!routeRunBuild.debug.isCurrentRun) return;
+    console.debug("[route-run] live tip sync", {
+      serverId,
+      userId: selectedUserId,
+      runId: activeRouteRunId,
+      lastApiPointTs: routeRunBuild.debug.lastApiPointTs,
+      liveDotTs: routeRunBuild.debug.liveDotTs ?? Date.now(),
+      dotGapNormalized: routeRunBuild.debug.dotGapNormalized,
+      appendedLiveTip: routeRunBuild.debug.appendedLiveTip,
+    });
+  }, [
+    activeRouteRunId,
+    routeRunBuild.debug.appendedLiveTip,
+    routeRunBuild.debug.dotGapNormalized,
+    routeRunBuild.debug.isCurrentRun,
+    routeRunBuild.debug.lastApiPointTs,
+    routeRunBuild.debug.liveDotTs,
+    selectedUserId,
+    serverId,
+  ]);
 
   const devLogStopsSourceWrite = useCallback(
     (
