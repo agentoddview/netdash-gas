@@ -85,6 +85,10 @@ type PlayerTrackFeatureProperties = {
   ts: number;
 };
 
+type LocalTrackPoint = PlayerTrackPoint & {
+  breakBefore?: boolean;
+};
+
 type PlayerTrackFeatureCollection = GeoJSON.FeatureCollection<
   GeoJSON.LineString,
   PlayerTrackFeatureProperties
@@ -129,6 +133,13 @@ type ExtentInfo = {
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
 const MAX_TRACK_SEGMENTS = 3000;
+const TRACK_MAX_POINTS = 5000;
+const TRACK_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+const TRACK_APPEND_EPSILON_NORMALIZED = 0.0005;
+const TRACK_APPEND_EPSILON_WORLD = 0.5;
+const TRACK_TELEPORT_BREAK_NORMALIZED = 0.05;
+const TRACK_TELEPORT_BREAK_WORLD = 1500;
+const TRACK_TS_SECONDS_THRESHOLD = 1_000_000_000_000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
 const NORMALIZED_MIN = -0.1;
 const NORMALIZED_MAX = 1.1;
@@ -150,6 +161,73 @@ function latFromMercatorY(y: number) {
 
 const isLikelyNormalizedCoord = (value: number) =>
   Number.isFinite(value) && value >= NORMALIZED_MIN && value <= NORMALIZED_MAX;
+
+const isNormalizedTrackPoint = (point: { mapX: number; mapY: number }) =>
+  isLikelyNormalizedCoord(point.mapX) && isLikelyNormalizedCoord(point.mapY);
+
+const trackDistance = (
+  a: { mapX: number; mapY: number },
+  b: { mapX: number; mapY: number }
+) => Math.hypot(a.mapX - b.mapX, a.mapY - b.mapY);
+
+const toEpochMs = (ts: number) =>
+  ts < TRACK_TS_SECONDS_THRESHOLD ? ts * 1000 : ts;
+
+const pruneTrackPoints = (points: LocalTrackPoint[]): LocalTrackPoint[] => {
+  if (points.length === 0) return points;
+  const latestTsMs = toEpochMs(points[points.length - 1].ts);
+  const minTsMs = latestTsMs - TRACK_MAX_AGE_MS;
+  const byAge = points.filter((point) => toEpochMs(point.ts) >= minTsMs);
+  const bounded =
+    byAge.length > TRACK_MAX_POINTS
+      ? byAge.slice(byAge.length - TRACK_MAX_POINTS)
+      : byAge;
+  if (bounded.length === 0) return bounded;
+  return bounded.map((point, idx) =>
+    idx === 0 && point.breakBefore ? { ...point, breakBefore: false } : point
+  );
+};
+
+const appendTrackPoint = (
+  prev: LocalTrackPoint[],
+  next: PlayerTrackPoint
+): LocalTrackPoint[] => {
+  if (
+    !Number.isFinite(next.mapX) ||
+    !Number.isFinite(next.mapY) ||
+    !Number.isFinite(next.ts)
+  ) {
+    return prev;
+  }
+
+  const last = prev[prev.length - 1];
+  const candidate: LocalTrackPoint = { ...next };
+  if (!last) {
+    return pruneTrackPoints([candidate]);
+  }
+
+  const normalizedPair =
+    isNormalizedTrackPoint(last) && isNormalizedTrackPoint(candidate);
+  const epsilon = normalizedPair
+    ? TRACK_APPEND_EPSILON_NORMALIZED
+    : TRACK_APPEND_EPSILON_WORLD;
+  const distance = trackDistance(last, candidate);
+  if (distance <= epsilon) {
+    return prev;
+  }
+
+  const teleportBreak = normalizedPair
+    ? TRACK_TELEPORT_BREAK_NORMALIZED
+    : TRACK_TELEPORT_BREAK_WORLD;
+  if (distance >= teleportBreak) {
+    candidate.breakBefore = true;
+  }
+
+  return pruneTrackPoints([...prev, candidate]);
+};
+
+const buildSeededTrackPoints = (points: PlayerTrackPoint[]): LocalTrackPoint[] =>
+  points.reduce<LocalTrackPoint[]>((acc, point) => appendTrackPoint(acc, point), []);
 
 function computeAspectCorrectImageCoords(opts: {
   centerLng: number;
@@ -327,9 +405,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const stopsBuildDepsRef = useRef<StopsBuildDepsSnapshot | null>(null);
   const didLogWorldToLngLatSampleRef = useRef(false);
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
+  const trailSeedKeyRef = useRef<string | null>(null);
+  const trailSeededRef = useRef(false);
   const extentAspectRef = useRef(1);
-  const { points: mapTrackPoints } = usePlayerTrack(serverId, selectedUserId);
-  const [rawTrackPoints, setRawTrackPoints] = useState<PlayerTrackPoint[]>([]);
+  const { points: mapTrackPoints, loading: mapTrackLoading } = usePlayerTrack(
+    serverId,
+    selectedUserId
+  );
+  const [rawTrackPoints, setRawTrackPoints] = useState<LocalTrackPoint[]>([]);
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
@@ -522,12 +605,75 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   useEffect(() => {
     if (!serverId || selectedUserId === null) {
       setRawTrackPoints([]);
+      trailSeedKeyRef.current = null;
+      trailSeededRef.current = false;
+      return;
+    }
+    const nextKey = `${serverId}:${selectedUserId}`;
+    if (trailSeedKeyRef.current !== nextKey) {
+      trailSeedKeyRef.current = nextKey;
+      trailSeededRef.current = false;
+      setRawTrackPoints([]);
     }
   }, [selectedUserId, serverId]);
 
   useEffect(() => {
-    setRawTrackPoints(mapTrackPoints);
-  }, [mapTrackPoints]);
+    if (!serverId || selectedUserId === null) return;
+    if (trailSeededRef.current) return;
+    if (mapTrackLoading) return;
+    setRawTrackPoints(buildSeededTrackPoints(mapTrackPoints));
+    trailSeededRef.current = true;
+  }, [mapTrackLoading, mapTrackPoints, selectedUserId, serverId]);
+
+  useEffect(() => {
+    if (!serverId || selectedUserId === null) return;
+    if (!trailSeededRef.current) return;
+    const selectedPlayer = players.find((player) => player.userId === selectedUserId);
+    if (!selectedPlayer) return;
+    const mapX = selectedPlayer.position?.mapX;
+    const mapY = selectedPlayer.position?.mapY;
+    if (
+      typeof mapX !== "number" ||
+      typeof mapY !== "number" ||
+      !Number.isFinite(mapX) ||
+      !Number.isFinite(mapY)
+    ) {
+      return;
+    }
+    const speedMph =
+      typeof selectedPlayer.speedMph === "number"
+        ? selectedPlayer.speedMph
+        : typeof selectedPlayer.speed === "number"
+          ? selectedPlayer.speed
+          : null;
+    setRawTrackPoints((prev) => {
+      const lastTs = prev[prev.length - 1]?.ts ?? null;
+      const nowMs = Date.now();
+      const ts =
+        typeof lastTs === "number" &&
+        Number.isFinite(lastTs) &&
+        lastTs < TRACK_TS_SECONDS_THRESHOLD
+          ? Math.floor(nowMs / 1000)
+          : nowMs;
+      return appendTrackPoint(prev, {
+        mapX,
+        mapY,
+        speedMph,
+        ts,
+      });
+    });
+  }, [players, selectedUserId, serverId]);
+
+  useEffect(() => {
+    const key = trailSeedKeyRef.current;
+    if (!import.meta.env.DEV || !key) return;
+    console.debug("[track] session trail status", {
+      key,
+      seeded: trailSeededRef.current,
+      backendSeedCount: mapTrackPoints.length,
+      localCount: rawTrackPoints.length,
+    });
+  }, [mapTrackPoints.length, rawTrackPoints.length]);
 
   const playerById = useMemo(() => {
     const next = new Map<number, LiveMapPlayer>();
@@ -712,6 +858,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     for (let i = 1; i < rawTrackPoints.length; i += 1) {
       const start = rawTrackPoints[i - 1];
       const end = rawTrackPoints[i];
+      if (end.breakBefore) continue;
       const dx = end.mapX - start.mapX;
       const dy = end.mapY - start.mapY;
       if (Math.hypot(dx, dy) <= ZERO_SEGMENT_THRESHOLD) continue;
