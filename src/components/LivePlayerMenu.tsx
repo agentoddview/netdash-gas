@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Bus, Check, Copy, Crosshair, MapPin, X } from "lucide-react";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
+import { shouldIncludeRunInRouteRunsList } from "../api/routeRuns";
 import { useAvatar } from "../hooks/useAvatar";
 import { useRouteRuns } from "../hooks/useRouteRuns";
 import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
@@ -13,7 +14,8 @@ export type LivePlayerMenuProps = {
   player: Player | null;
   serverId?: string | null;
   serverLabel?: string | null;
-  activeRouteRunId?: string | null;
+  selectedRouteRunId?: string | null;
+  showBackToCurrentRun?: boolean;
   onViewPage: () => void;
   onCenterOnMap?: () => void;
   onSelectRouteRun?: (runId: string) => void;
@@ -61,7 +63,8 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   player,
   serverId,
   serverLabel,
-  activeRouteRunId = null,
+  selectedRouteRunId = null,
+  showBackToCurrentRun = false,
   onViewPage,
   onCenterOnMap,
   onSelectRouteRun,
@@ -74,6 +77,10 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
     serverId ?? null,
     player?.userId ?? null,
     24
+  );
+  const filteredRouteRuns = useMemo(
+    () => routeRuns.filter((run) => shouldIncludeRunInRouteRunsList(run)),
+    [routeRuns]
   );
   const [copied, setCopied] = useState(false);
 
@@ -317,7 +324,7 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             <section className="live-player-menu__runs-card">
               <div className="live-player-menu__runs-header">
                 <p className="live-player-menu__runs-title">Route Runs (Last 24h)</p>
-                {activeRouteRunId && onBackToCurrentRun ? (
+                {showBackToCurrentRun && onBackToCurrentRun ? (
                   <button
                     type="button"
                     className="live-player-menu__runs-back"
@@ -333,14 +340,14 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
               {routeRunsError ? (
                 <p className="live-player-menu__runs-muted">Unable to load route runs.</p>
               ) : null}
-              {!routeRunsLoading && !routeRunsError && routeRuns.length === 0 ? (
+              {!routeRunsLoading && !routeRunsError && filteredRouteRuns.length === 0 ? (
                 <p className="live-player-menu__runs-muted">No runs in the last 24 hours.</p>
               ) : null}
-              {!routeRunsLoading && !routeRunsError && routeRuns.length > 0 ? (
+              {!routeRunsLoading && !routeRunsError && filteredRouteRuns.length > 0 ? (
                 <div className="live-player-menu__runs-list">
-                  {routeRuns.map((run) => {
+                  {filteredRouteRuns.map((run) => {
                     const rowClassName =
-                      run.id === activeRouteRunId
+                      run.id === selectedRouteRunId
                         ? "live-player-menu__runs-row live-player-menu__runs-row--active"
                         : "live-player-menu__runs-row";
                     return (

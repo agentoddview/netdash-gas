@@ -26,6 +26,14 @@ export type RouteRunDetail = RouteRunSummary & {
   points: RouteRunPoint[];
 };
 
+export type CurrentRunTrailState = "free-drive" | "routed" | "hidden";
+
+export type CurrentRunSelection = {
+  state: CurrentRunTrailState;
+  activeRouteRunId: string | null;
+  selectedRouteRunId: string | null;
+};
+
 const fetchJson = async <T>(url: string): Promise<T> => {
   const res = await fetch(url, {
     credentials: "include",
@@ -192,6 +200,84 @@ const parseRouteRunsList = (value: unknown): RouteRunSummary[] => {
       duration_s: run.duration_s,
       point_count: run.point_count,
     }));
+};
+
+const normalizeRouteCode = (
+  value: string | number | null | undefined
+): string | null => {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  return null;
+};
+
+export const isValidVehicle = (vehicle: string | null | undefined): boolean => {
+  if (typeof vehicle !== "string") return false;
+  const trimmed = vehicle.trim();
+  if (trimmed.length === 0) return false;
+  if (trimmed === "N/A") return false;
+  if (trimmed === "Not in Vehicle") return false;
+  return true;
+};
+
+export const isFreeDriveRouteCode = (
+  routeCode: string | number | null | undefined
+): boolean => {
+  const normalized = normalizeRouteCode(routeCode);
+  if (!normalized) return false;
+  return normalized === "0";
+};
+
+export const isRoutedRouteCode = (
+  routeCode: string | number | null | undefined
+): boolean => {
+  const normalized = normalizeRouteCode(routeCode);
+  if (!normalized) return false;
+  if (normalized === "0") return false;
+  if (normalized === "N/A") return false;
+  return true;
+};
+
+export const shouldIncludeRunInRouteRunsList = (run: {
+  route_code: string | null;
+  vehicle: string | null;
+}): boolean => {
+  return isRoutedRouteCode(run.route_code) && isValidVehicle(run.vehicle);
+};
+
+export const resolveCurrentRunSelection = (
+  currentRun: RouteRunDetail | null | undefined
+): CurrentRunSelection => {
+  if (!currentRun || !isValidVehicle(currentRun.vehicle)) {
+    return {
+      state: "hidden",
+      activeRouteRunId: null,
+      selectedRouteRunId: null,
+    };
+  }
+  if (isFreeDriveRouteCode(currentRun.route_code)) {
+    return {
+      state: "free-drive",
+      activeRouteRunId: currentRun.id,
+      selectedRouteRunId: null,
+    };
+  }
+  if (isRoutedRouteCode(currentRun.route_code)) {
+    return {
+      state: "routed",
+      activeRouteRunId: currentRun.id,
+      selectedRouteRunId: currentRun.id,
+    };
+  }
+  return {
+    state: "hidden",
+    activeRouteRunId: null,
+    selectedRouteRunId: null,
+  };
 };
 
 export const getCurrentRouteRun = async (

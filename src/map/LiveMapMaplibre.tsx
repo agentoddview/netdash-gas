@@ -8,7 +8,6 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
-import { useCurrentRouteRun } from "../hooks/useCurrentRouteRun";
 import { useRouteRun } from "../hooks/useRouteRun";
 import {
   resolveStableWorldToMapLinear,
@@ -394,11 +393,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
-  const currentRunServerId = activeRouteRunId === null ? serverId : null;
-  const currentRunUserId = activeRouteRunId === null ? selectedUserId : null;
-  const { data: currentRouteRun } = useCurrentRouteRun(currentRunServerId, currentRunUserId);
   const { data: selectedRouteRun } = useRouteRun(activeRouteRunId);
-  const activeRouteRun = activeRouteRunId ? selectedRouteRun : currentRouteRun;
+  const activeRouteRun = activeRouteRunId ? selectedRouteRun : null;
   const activeRouteRunPoints = useMemo(() => {
     const points = activeRouteRun?.points ?? [];
     if (points.length <= MAX_ROUTE_RUN_POINTS) return points;
@@ -406,7 +402,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [activeRouteRun]);
   const selectedTrailKey =
     serverId && selectedUserId !== null
-      ? `${serverId}:${selectedUserId}:${activeRouteRunId ?? "current"}`
+      ? `${serverId}:${selectedUserId}:${activeRouteRunId ?? "none"}`
       : null;
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";

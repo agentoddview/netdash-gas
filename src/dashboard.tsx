@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import "./dashboardLayout.css";
 import { useAuth, type AuthUser } from "./AuthGate";
@@ -7,6 +7,8 @@ import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
 import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
+import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
+import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
 
@@ -157,6 +159,7 @@ const DashboardPage: React.FC = () => {
   const [panelMode, setPanelMode] = useState<PanelMode>("servers");
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
+  const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
   const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -361,6 +364,18 @@ const DashboardPage: React.FC = () => {
     }
     return null;
   })();
+  const currentRunServerId = selectedPlayerContext?.serverId ?? null;
+  const currentRunUserId = selectedPlayerContext?.player?.userId ?? null;
+  const currentRunContextKey =
+    currentRunServerId && currentRunUserId !== null
+      ? `${currentRunServerId}:${currentRunUserId}`
+      : null;
+  const defaultRunSelectionRef = useRef<string | null>(null);
+  const { data: currentRouteRun, isFetched: currentRouteRunFetched } = useCurrentRouteRun(
+    currentRunServerId,
+    currentRunUserId
+  );
+  const currentRunSelection = resolveCurrentRunSelection(currentRouteRun);
 
   const handleViewSelectedPlayerPage = () => {
     if (!selectedPlayerContext?.player) return;
@@ -382,15 +397,33 @@ const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     setActiveRouteRunId(null);
-  }, [selectedPlayerContext?.player.userId, selectedPlayerContext?.serverId]);
+    setSelectedRouteRunId(null);
+    defaultRunSelectionRef.current = null;
+  }, [currentRunContextKey]);
+
+  useEffect(() => {
+    if (!currentRunContextKey) return;
+    if (!currentRouteRunFetched) return;
+    if (defaultRunSelectionRef.current === currentRunContextKey) return;
+    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+    defaultRunSelectionRef.current = currentRunContextKey;
+  }, [currentRouteRunFetched, currentRunContextKey, currentRunSelection]);
 
   const handleSelectRouteRun = useCallback((runId: string) => {
     setActiveRouteRunId(runId);
+    setSelectedRouteRunId(runId);
   }, []);
 
   const handleBackToCurrentRun = useCallback(() => {
-    setActiveRouteRunId(null);
-  }, []);
+    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+  }, [currentRunSelection]);
+
+  const showBackToCurrentRun =
+    selectedRouteRunId !== null &&
+    (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
+      activeRouteRunId !== currentRunSelection.activeRouteRunId);
 
   return (
     <MapShell
@@ -488,7 +521,8 @@ const DashboardPage: React.FC = () => {
               player={selectedPlayerContext?.player ?? null}
               serverId={selectedPlayerContext?.serverId ?? null}
               serverLabel={selectedPlayerContext?.serverLabel ?? null}
-              activeRouteRunId={activeRouteRunId}
+              selectedRouteRunId={selectedRouteRunId}
+              showBackToCurrentRun={showBackToCurrentRun}
               onViewPage={handleViewSelectedPlayerPage}
               onCenterOnMap={handleCenterSelectedPlayer}
               onSelectRouteRun={handleSelectRouteRun}

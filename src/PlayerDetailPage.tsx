@@ -1,13 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import LiveMap from "./LiveMap";
 import { Avatar } from "./components/Avatar";
 import { globalStyles, type Player, type Server } from "./dashboard";
+import {
+  resolveCurrentRunSelection,
+  shouldIncludeRunInRouteRunsList,
+} from "./api/routeRuns";
 import { usePlayerDetail } from "./hooks/usePlayerDetail";
 import { useAvatar } from "./hooks/useAvatar";
 import { useLivePlayers } from "./hooks/useLivePlayers";
 import { usePlayerCashLog } from "./hooks/usePlayerCashLog";
+import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { usePlayerEntitlements } from "./hooks/usePlayerEntitlements";
 import { useEntitlementsCatalog } from "./hooks/useEntitlementsCatalog";
 import { useRouteRuns } from "./hooks/useRouteRuns";
@@ -369,7 +374,20 @@ const PlayerDetailPage: React.FC = () => {
   const [cashPage, setCashPage] = useState(1);
   const [cashPageSize, setCashPageSize] = useState(50);
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
+  const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
+  const defaultRunSelectionRef = useRef<string | null>(null);
   const routeRunsQuery = useRouteRuns(selectedServerId, Number.isFinite(playerId) ? playerId : null, 24);
+  const { data: currentRouteRun, isFetched: currentRouteRunFetched } = useCurrentRouteRun(
+    selectedServerId,
+    Number.isFinite(playerId) ? playerId : null
+  );
+  const currentRunSelection = resolveCurrentRunSelection(currentRouteRun);
+  const filteredRouteRuns = useMemo(
+    () => (routeRunsQuery.data ?? []).filter((run) => shouldIncludeRunInRouteRunsList(run)),
+    [routeRunsQuery.data]
+  );
+  const runContextKey =
+    selectedServerId && Number.isFinite(playerId) ? `${selectedServerId}:${playerId}` : null;
 
   useEffect(() => {
     if (data?.currentServer?.id) {
@@ -383,7 +401,18 @@ const PlayerDetailPage: React.FC = () => {
 
   useEffect(() => {
     setActiveRouteRunId(null);
-  }, [playerId, selectedServerId]);
+    setSelectedRouteRunId(null);
+    defaultRunSelectionRef.current = null;
+  }, [runContextKey]);
+
+  useEffect(() => {
+    if (!runContextKey) return;
+    if (!currentRouteRunFetched) return;
+    if (defaultRunSelectionRef.current === runContextKey) return;
+    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+    defaultRunSelectionRef.current = runContextKey;
+  }, [currentRouteRunFetched, currentRunSelection, runContextKey]);
 
   const liveServerForPlayer = useMemo(() => {
     if (!livePlayers?.servers?.length || !Number.isFinite(playerId)) return null;
@@ -934,11 +963,16 @@ const PlayerDetailPage: React.FC = () => {
           <div className="route-runs-toolbar">
             <div className="route-runs-header">
               <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
-              {activeRouteRunId ? (
+              {selectedRouteRunId !== null &&
+              (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
+                activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
                 <button
                   type="button"
                   className="cash-page-btn"
-                  onClick={() => setActiveRouteRunId(null)}
+                  onClick={() => {
+                    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                  }}
                 >
                   Back to Current Run
                 </button>
@@ -953,14 +987,20 @@ const PlayerDetailPage: React.FC = () => {
             {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
               <select
                 className="route-runs-select"
-                value={activeRouteRunId ?? ""}
+                value={selectedRouteRunId ?? ""}
                 onChange={(event) => {
                   const next = event.target.value.trim();
-                  setActiveRouteRunId(next.length > 0 ? next : null);
+                  if (next.length === 0) {
+                    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                    return;
+                  }
+                  setActiveRouteRunId(next);
+                  setSelectedRouteRunId(next);
                 }}
               >
-                <option value="">Current Run</option>
-                {(routeRunsQuery.data ?? []).map((run) => (
+                <option value="">No Run Selected</option>
+                {filteredRouteRuns.map((run) => (
                   <option key={run.id} value={run.id}>
                     {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
                   </option>
@@ -969,7 +1009,7 @@ const PlayerDetailPage: React.FC = () => {
             )}
             {!routeRunsQuery.isLoading &&
             !routeRunsQuery.error &&
-            (routeRunsQuery.data ?? []).length === 0 ? (
+            filteredRouteRuns.length === 0 ? (
               <p className="route-runs-muted">No route runs in the last 24 hours.</p>
             ) : null}
           </div>
