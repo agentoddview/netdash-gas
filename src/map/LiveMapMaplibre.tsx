@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import maplibregl, {
   type GeoJSONSource,
   type Map as MapLibreMap,
@@ -133,6 +133,7 @@ type ExtentInfo = {
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
 const MAX_TRACK_SEGMENTS = 3000;
+const TRAIL_SOURCE_ID = "player-track";
 const TRACK_MAX_POINTS = 5000;
 const TRACK_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const TRACK_APPEND_EPSILON_NORMALIZED = 0.0005;
@@ -228,6 +229,11 @@ const appendTrackPoint = (
 
 const buildSeededTrackPoints = (points: PlayerTrackPoint[]): LocalTrackPoint[] =>
   points.reduce<LocalTrackPoint[]>((acc, point) => appendTrackPoint(acc, point), []);
+
+const createEmptyTrackFeatureCollection = (): PlayerTrackFeatureCollection => ({
+  type: "FeatureCollection",
+  features: [],
+});
 
 function computeAspectCorrectImageCoords(opts: {
   centerLng: number;
@@ -406,15 +412,20 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const didLogWorldToLngLatSampleRef = useRef(false);
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
   const trailSeedKeyRef = useRef<string | null>(null);
-  const trailSeededRef = useRef(false);
+  const seededForTokenRef = useRef<number | null>(null);
+  const selectionTokenRef = useRef(0);
+  const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
   const {
     points: mapTrackPoints,
     loading: mapTrackLoading,
     activeKey: mapTrackActiveKey,
+    requestToken: mapTrackRequestToken,
   } = usePlayerTrack(
     serverId,
-    selectedUserId
+    selectedUserId,
+    15,
+    activeSelectionToken
   );
   const [rawTrackPoints, setRawTrackPoints] = useState<LocalTrackPoint[]>([]);
   const selectedTrailKey =
@@ -608,33 +619,42 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     showStopsRef.current = showStops;
   }, [showStops]);
 
-  useEffect(() => {
-    if (!selectedTrailKey) {
-      setRawTrackPoints([]);
-      trailSeedKeyRef.current = null;
-      trailSeededRef.current = false;
-      return;
+  useLayoutEffect(() => {
+    selectionTokenRef.current += 1;
+    const token = selectionTokenRef.current;
+    setActiveSelectionToken(token);
+    trailSeedKeyRef.current = selectedTrailKey;
+    seededForTokenRef.current = null;
+    setRawTrackPoints([]);
+    if (import.meta.env.DEV) {
+      console.debug("[trail] select", {
+        token,
+        serverId,
+        userId: selectedUserId,
+      });
     }
-    const nextKey = selectedTrailKey;
-    if (trailSeedKeyRef.current !== nextKey) {
-      trailSeedKeyRef.current = nextKey;
-      trailSeededRef.current = false;
-      setRawTrackPoints([]);
-    }
-  }, [selectedTrailKey]);
+  }, [selectedTrailKey, selectedUserId, serverId]);
 
   useEffect(() => {
     if (!selectedTrailKey) return;
+    if (mapTrackRequestToken !== activeSelectionToken) return;
     if (mapTrackActiveKey !== selectedTrailKey) return;
-    if (trailSeededRef.current) return;
+    if (seededForTokenRef.current === activeSelectionToken) return;
     if (mapTrackLoading) return;
     setRawTrackPoints(buildSeededTrackPoints(mapTrackPoints));
-    trailSeededRef.current = true;
-  }, [mapTrackActiveKey, mapTrackLoading, mapTrackPoints, selectedTrailKey]);
+    seededForTokenRef.current = activeSelectionToken;
+  }, [
+    activeSelectionToken,
+    mapTrackActiveKey,
+    mapTrackLoading,
+    mapTrackPoints,
+    mapTrackRequestToken,
+    selectedTrailKey,
+  ]);
 
   useEffect(() => {
     if (!serverId || selectedUserId === null) return;
-    if (!trailSeededRef.current) return;
+    if (seededForTokenRef.current !== activeSelectionToken) return;
     const selectedPlayer = players.find((player) => player.userId === selectedUserId);
     if (!selectedPlayer) return;
     const mapX = selectedPlayer.position?.mapX;
@@ -669,18 +689,19 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         ts,
       });
     });
-  }, [players, selectedUserId, serverId]);
+  }, [activeSelectionToken, players, selectedUserId, serverId]);
 
   useEffect(() => {
     const key = trailSeedKeyRef.current;
     if (!import.meta.env.DEV || !key) return;
     console.debug("[track] session trail status", {
       key,
-      seeded: trailSeededRef.current,
+      seededForToken: seededForTokenRef.current,
+      activeSelectionToken,
       backendSeedCount: mapTrackPoints.length,
       localCount: rawTrackPoints.length,
     });
-  }, [mapTrackPoints.length, rawTrackPoints.length]);
+  }, [activeSelectionToken, mapTrackPoints.length, rawTrackPoints.length]);
 
   const playerById = useMemo(() => {
     const next = new Map<number, LiveMapPlayer>();
@@ -858,7 +879,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
   const trackFeatureCollection = useMemo<PlayerTrackFeatureCollection>(() => {
     if (!extent || rawTrackPoints.length < 2) {
-      return { type: "FeatureCollection", features: [] };
+      return createEmptyTrackFeatureCollection();
     }
 
     const segments: GeoJSON.Feature<GeoJSON.LineString, PlayerTrackFeatureProperties>[] = [];
@@ -905,15 +926,65 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     return { type: "FeatureCollection", features: cappedSegments };
   }, [extent, rawTrackPoints, worldPointToLngLat]);
 
+  const writeTrailGeojson = useCallback(
+    (token: number, label: string, data: PlayerTrackFeatureCollection) => {
+      const activeToken = selectionTokenRef.current;
+      const featureCount = data.features.length;
+      if (import.meta.env.DEV) {
+        console.debug("[trail] setData", {
+          token,
+          active: activeToken,
+          featureCount,
+          label,
+        });
+      }
+      if (token !== activeToken) {
+        if (import.meta.env.DEV) {
+          console.warn("[trail] blocked stale write", {
+            token,
+            active: activeToken,
+            featureCount,
+            label,
+          });
+        }
+        return false;
+      }
+      const map = mapRef.current;
+      if (!map || !mapReady) return false;
+      const sourceCandidate = map.getSource(TRAIL_SOURCE_ID);
+      if (!sourceCandidate) {
+        if (import.meta.env.DEV) {
+          console.debug("[trail] source missing; skipping setData", {
+            token,
+            active: activeToken,
+            sourceId: TRAIL_SOURCE_ID,
+            label,
+          });
+        }
+        return false;
+      }
+      const maybeGeoJsonSource = sourceCandidate as Partial<GeoJSONSource> & {
+        setData?: unknown;
+      };
+      if (typeof maybeGeoJsonSource.setData !== "function") {
+        return false;
+      }
+      (maybeGeoJsonSource as GeoJSONSource).setData(data);
+      return true;
+    },
+    [mapReady, mapRef]
+  );
+
+  useEffect(() => {
+    const empty = createEmptyTrackFeatureCollection();
+    trackFeatureCollectionRef.current = empty;
+    writeTrailGeojson(activeSelectionToken, "selection-clear", empty);
+  }, [activeSelectionToken, writeTrailGeojson]);
+
   useEffect(() => {
     trackFeatureCollectionRef.current = trackFeatureCollection;
-    const map = mapRef.current;
-    if (!map || !mapReady || !extent) return;
-    const source = map.getSource("player-track") as GeoJSONSource | undefined;
-    if (source) {
-      source.setData(trackFeatureCollection);
-    }
-  }, [mapReady, mapRef, trackFeatureCollection, extent]);
+    writeTrailGeojson(activeSelectionToken, "track-update", trackFeatureCollection);
+  }, [activeSelectionToken, trackFeatureCollection, writeTrailGeojson]);
 
   const devLogStopsSourceWrite = useCallback(
     (

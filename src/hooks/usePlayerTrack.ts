@@ -222,25 +222,39 @@ const logDedupeStats = (stats: {
 export function usePlayerTrack(
   serverId: string | null,
   userId: number | null,
-  minutes = 15
+  minutes = 15,
+  selectionToken = 0
 ): {
   points: PlayerTrackPoint[];
   loading: boolean;
   error: string | null;
   activeKey: string | null;
+  requestToken: number;
 } {
   const activeKey = serverId && userId !== null ? `${serverId}:${userId}` : null;
   const [points, setPoints] = useState<PlayerTrackPoint[]>(EMPTY_POINTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastTsRef = useRef<number | null>(null);
+  const latestTokenRef = useRef(selectionToken);
+
+  const summarizeTs = (input: PlayerTrackPoint[]) => {
+    let minTs: number | null = null;
+    let maxTs: number | null = null;
+    for (const point of input) {
+      if (minTs === null || point.ts < minTs) minTs = point.ts;
+      if (maxTs === null || point.ts > maxTs) maxTs = point.ts;
+    }
+    return { minTs, maxTs };
+  };
 
   useLayoutEffect(() => {
+    latestTokenRef.current = selectionToken;
     setPoints(EMPTY_POINTS);
     setLoading(true);
     setError(null);
     lastTsRef.current = null;
-  }, [activeKey, minutes]);
+  }, [activeKey, minutes, selectionToken]);
 
   useEffect(() => {
     if (!serverId || userId === null) {
@@ -266,9 +280,18 @@ export function usePlayerTrack(
       if (since !== null) {
         params.set("since", String(since));
       }
+      const requestToken = selectionToken;
+      const url = `${API_BASE}/players/${userId}/track?${params.toString()}`;
+      if (import.meta.env.DEV) {
+        console.debug("[trail] track request", {
+          token: requestToken,
+          key: activeKey,
+          url,
+        });
+      }
 
       try {
-        const res = await fetch(`${API_BASE}/players/${userId}/track?${params.toString()}`, {
+        const res = await fetch(url, {
           credentials: "include",
           cache: "no-store",
           signal: controller.signal,
@@ -280,6 +303,26 @@ export function usePlayerTrack(
 
         const parsed = parseTrackPayload(await res.json());
         if (cancelled || controller.signal.aborted) return;
+        if (requestToken !== latestTokenRef.current) {
+          if (import.meta.env.DEV) {
+            console.debug("[trail] stale track response ignored", {
+              token: requestToken,
+              active: latestTokenRef.current,
+              key: activeKey,
+            });
+          }
+          return;
+        }
+        if (import.meta.env.DEV) {
+          const { minTs, maxTs } = summarizeTs(parsed.points);
+          console.debug("[trail] track response", {
+            token: requestToken,
+            key: activeKey,
+            points: parsed.points.length,
+            minTs,
+            maxTs,
+          });
+        }
 
         setPoints((prev) => {
           if (since === null) {
@@ -336,7 +379,7 @@ export function usePlayerTrack(
       }
       activeController?.abort();
     };
-  }, [minutes, serverId, userId]);
+  }, [activeKey, minutes, selectionToken, serverId, userId]);
 
-  return { points, loading, error, activeKey };
+  return { points, loading, error, activeKey, requestToken: selectionToken };
 }
