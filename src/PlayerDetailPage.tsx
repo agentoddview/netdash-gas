@@ -10,6 +10,7 @@ import { useLivePlayers } from "./hooks/useLivePlayers";
 import { usePlayerCashLog } from "./hooks/usePlayerCashLog";
 import { usePlayerEntitlements } from "./hooks/usePlayerEntitlements";
 import { useEntitlementsCatalog } from "./hooks/useEntitlementsCatalog";
+import { useRouteRuns } from "./hooks/useRouteRuns";
 import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog";
 import { buildJoinUrl } from "./utils/joinUrl";
 import { groupRankLabel, nameColorForPlayer } from "./utils/nameColor";
@@ -254,6 +255,35 @@ const playerDetailStyles = `
   .wrap-row-muted {
     opacity: 0.75;
   }
+
+  .route-runs-toolbar {
+    margin: 12px 0;
+    display: grid;
+    gap: 8px;
+  }
+
+  .route-runs-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .route-runs-select {
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    width: 100%;
+  }
+
+  .route-runs-muted {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
 `;
 
 const formatPlayTime = (totalSeconds: number) => {
@@ -338,6 +368,8 @@ const PlayerDetailPage: React.FC = () => {
   const [showAllEntitlements, setShowAllEntitlements] = useState(false);
   const [cashPage, setCashPage] = useState(1);
   const [cashPageSize, setCashPageSize] = useState(50);
+  const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
+  const routeRunsQuery = useRouteRuns(selectedServerId, Number.isFinite(playerId) ? playerId : null, 24);
 
   useEffect(() => {
     if (data?.currentServer?.id) {
@@ -348,6 +380,10 @@ const PlayerDetailPage: React.FC = () => {
   useEffect(() => {
     setCashPage(1);
   }, [playerId, cashPageSize]);
+
+  useEffect(() => {
+    setActiveRouteRunId(null);
+  }, [playerId, selectedServerId]);
 
   const liveServerForPlayer = useMemo(() => {
     if (!livePlayers?.servers?.length || !Number.isFinite(playerId)) return null;
@@ -895,12 +931,55 @@ const PlayerDetailPage: React.FC = () => {
               <h3>{formatNumber(data.currentStats.miles)}</h3>
             </div>
           </div>
+          <div className="route-runs-toolbar">
+            <div className="route-runs-header">
+              <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
+              {activeRouteRunId ? (
+                <button
+                  type="button"
+                  className="cash-page-btn"
+                  onClick={() => setActiveRouteRunId(null)}
+                >
+                  Back to Current Run
+                </button>
+              ) : null}
+            </div>
+            {routeRunsQuery.isLoading ? (
+              <p className="route-runs-muted">Loading route runs...</p>
+            ) : null}
+            {routeRunsQuery.error ? (
+              <p className="route-runs-muted">Unable to load route runs.</p>
+            ) : null}
+            {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
+              <select
+                className="route-runs-select"
+                value={activeRouteRunId ?? ""}
+                onChange={(event) => {
+                  const next = event.target.value.trim();
+                  setActiveRouteRunId(next.length > 0 ? next : null);
+                }}
+              >
+                <option value="">Current Run</option>
+                {(routeRunsQuery.data ?? []).map((run) => (
+                  <option key={run.id} value={run.id}>
+                    {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!routeRunsQuery.isLoading &&
+            !routeRunsQuery.error &&
+            (routeRunsQuery.data ?? []).length === 0 ? (
+              <p className="route-runs-muted">No route runs in the last 24 hours.</p>
+            ) : null}
+          </div>
 
           {mapServers.length > 0 ? (
             <LiveMap
               servers={mapServers}
               selectedServerId={selectedServerId}
               highlightedPlayerId={playerId}
+              activeRouteRunId={activeRouteRunId}
               onSelect={(id) => setSelectedServerId(id)}
               formatServerId={(id) => data.currentServer?.name || id}
             />

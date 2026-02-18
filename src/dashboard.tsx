@@ -156,6 +156,7 @@ const DashboardPage: React.FC = () => {
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [panelMode, setPanelMode] = useState<PanelMode>("servers");
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
+  const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
   const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -379,6 +380,18 @@ const DashboardPage: React.FC = () => {
     applySelection("list", null);
   };
 
+  useEffect(() => {
+    setActiveRouteRunId(null);
+  }, [selectedPlayerContext?.player.userId, selectedPlayerContext?.serverId]);
+
+  const handleSelectRouteRun = useCallback((runId: string) => {
+    setActiveRouteRunId(runId);
+  }, []);
+
+  const handleBackToCurrentRun = useCallback(() => {
+    setActiveRouteRunId(null);
+  }, []);
+
   return (
     <MapShell
       activeTab="main"
@@ -475,8 +488,11 @@ const DashboardPage: React.FC = () => {
               player={selectedPlayerContext?.player ?? null}
               serverId={selectedPlayerContext?.serverId ?? null}
               serverLabel={selectedPlayerContext?.serverLabel ?? null}
+              activeRouteRunId={activeRouteRunId}
               onViewPage={handleViewSelectedPlayerPage}
               onCenterOnMap={handleCenterSelectedPlayer}
+              onSelectRouteRun={handleSelectRouteRun}
+              onBackToCurrentRun={handleBackToCurrentRun}
               onClose={handleClearSelectedPlayer}
             />
           )}
@@ -488,6 +504,7 @@ const DashboardPage: React.FC = () => {
         selectedServerId={currentServerId || null}
         onSelect={handleSelectServer}
         highlightedPlayerId={highlightedPlayerId}
+        activeRouteRunId={activeRouteRunId}
         onSelectPlayer={handleSelectPlayerFromMap}
         followSelected={selectionSource === "list"}
         centerOnPlayerRequest={

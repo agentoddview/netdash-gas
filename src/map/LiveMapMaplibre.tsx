@@ -7,7 +7,8 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
-import { usePlayerTrack, type PlayerTrackPoint } from "../hooks/usePlayerTrack";
+import { useCurrentRouteRun } from "../hooks/useCurrentRouteRun";
+import { useRouteRun } from "../hooks/useRouteRun";
 import {
   resolveStableWorldToMapLinear,
   worldToLngLat,
@@ -50,6 +51,7 @@ export type LiveMapMaplibreProps = {
   players: LiveMapPlayer[];
   serverId?: string | null;
   selectedUserId: number | null;
+  activeRouteRunId?: string | null;
   onSelectUserId: (userId: number | null) => void;
   followSelected?: boolean;
   centerOnUserRequest?: { userId: number; nonce: number } | null;
@@ -80,18 +82,16 @@ type PlayerFeatureProperties = {
   color: string;
 };
 
-type PlayerTrackFeatureProperties = {
+type RouteRunFeatureProperties = {
+  runId: string | null;
+  routeCode: string | null;
   speedMph: number | null;
   ts: number;
 };
 
-type LocalTrackPoint = PlayerTrackPoint & {
-  breakBefore?: boolean;
-};
-
-type PlayerTrackFeatureCollection = GeoJSON.FeatureCollection<
+type RouteRunFeatureCollection = GeoJSON.FeatureCollection<
   GeoJSON.LineString,
-  PlayerTrackFeatureProperties
+  RouteRunFeatureProperties
 >;
 
 type OverlayCoordSpace = "normalized" | "lnglat";
@@ -132,15 +132,9 @@ type ExtentInfo = {
 
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
-const MAX_TRACK_SEGMENTS = 3000;
-const TRAIL_SOURCE_ID = "player-track";
-const TRACK_MAX_POINTS = 5000;
-const TRACK_MAX_AGE_MS = 2 * 60 * 60 * 1000;
-const TRACK_APPEND_EPSILON_NORMALIZED = 0.0005;
-const TRACK_APPEND_EPSILON_WORLD = 0.5;
-const TRACK_TELEPORT_BREAK_NORMALIZED = 0.05;
-const TRACK_TELEPORT_BREAK_WORLD = 1500;
-const TRACK_TS_SECONDS_THRESHOLD = 1_000_000_000_000;
+const ROUTE_RUN_SOURCE_ID = "route-run-src";
+const ROUTE_RUN_LAYER_ID = "route-run-layer";
+const MAX_ROUTE_RUN_POINTS = 12_000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
 const NORMALIZED_MIN = -0.1;
 const NORMALIZED_MAX = 1.1;
@@ -163,74 +157,7 @@ function latFromMercatorY(y: number) {
 const isLikelyNormalizedCoord = (value: number) =>
   Number.isFinite(value) && value >= NORMALIZED_MIN && value <= NORMALIZED_MAX;
 
-const isNormalizedTrackPoint = (point: { mapX: number; mapY: number }) =>
-  isLikelyNormalizedCoord(point.mapX) && isLikelyNormalizedCoord(point.mapY);
-
-const trackDistance = (
-  a: { mapX: number; mapY: number },
-  b: { mapX: number; mapY: number }
-) => Math.hypot(a.mapX - b.mapX, a.mapY - b.mapY);
-
-const toEpochMs = (ts: number) =>
-  ts < TRACK_TS_SECONDS_THRESHOLD ? ts * 1000 : ts;
-
-const pruneTrackPoints = (points: LocalTrackPoint[]): LocalTrackPoint[] => {
-  if (points.length === 0) return points;
-  const latestTsMs = toEpochMs(points[points.length - 1].ts);
-  const minTsMs = latestTsMs - TRACK_MAX_AGE_MS;
-  const byAge = points.filter((point) => toEpochMs(point.ts) >= minTsMs);
-  const bounded =
-    byAge.length > TRACK_MAX_POINTS
-      ? byAge.slice(byAge.length - TRACK_MAX_POINTS)
-      : byAge;
-  if (bounded.length === 0) return bounded;
-  return bounded.map((point, idx) =>
-    idx === 0 && point.breakBefore ? { ...point, breakBefore: false } : point
-  );
-};
-
-const appendTrackPoint = (
-  prev: LocalTrackPoint[],
-  next: PlayerTrackPoint
-): LocalTrackPoint[] => {
-  if (
-    !Number.isFinite(next.mapX) ||
-    !Number.isFinite(next.mapY) ||
-    !Number.isFinite(next.ts)
-  ) {
-    return prev;
-  }
-
-  const last = prev[prev.length - 1];
-  const candidate: LocalTrackPoint = { ...next };
-  if (!last) {
-    return pruneTrackPoints([candidate]);
-  }
-
-  const normalizedPair =
-    isNormalizedTrackPoint(last) && isNormalizedTrackPoint(candidate);
-  const epsilon = normalizedPair
-    ? TRACK_APPEND_EPSILON_NORMALIZED
-    : TRACK_APPEND_EPSILON_WORLD;
-  const distance = trackDistance(last, candidate);
-  if (distance <= epsilon) {
-    return prev;
-  }
-
-  const teleportBreak = normalizedPair
-    ? TRACK_TELEPORT_BREAK_NORMALIZED
-    : TRACK_TELEPORT_BREAK_WORLD;
-  if (distance >= teleportBreak) {
-    candidate.breakBefore = true;
-  }
-
-  return pruneTrackPoints([...prev, candidate]);
-};
-
-const buildSeededTrackPoints = (points: PlayerTrackPoint[]): LocalTrackPoint[] =>
-  points.reduce<LocalTrackPoint[]>((acc, point) => appendTrackPoint(acc, point), []);
-
-const createEmptyTrackFeatureCollection = (): PlayerTrackFeatureCollection => ({
+const createEmptyRouteRunFeatureCollection = (): RouteRunFeatureCollection => ({
   type: "FeatureCollection",
   features: [],
 });
@@ -350,6 +277,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   players,
   serverId = null,
   selectedUserId,
+  activeRouteRunId = null,
   onSelectUserId,
   followSelected = false,
   centerOnUserRequest = null,
@@ -395,10 +323,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   } as GeoJSON.FeatureCollection<GeoJSON.Point, PlayerFeatureProperties>);
-  const trackFeatureCollectionRef = useRef<PlayerTrackFeatureCollection>({
-    type: "FeatureCollection",
-    features: [],
-  });
+  const routeRunFeatureCollectionRef = useRef<RouteRunFeatureCollection>(
+    createEmptyRouteRunFeatureCollection()
+  );
   const stopsFeatureCollectionRef = useRef<
     GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
   >({
@@ -411,25 +338,23 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const stopsBuildDepsRef = useRef<StopsBuildDepsSnapshot | null>(null);
   const didLogWorldToLngLatSampleRef = useRef(false);
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
-  const trailSeedKeyRef = useRef<string | null>(null);
-  const seededForTokenRef = useRef<number | null>(null);
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
-  const {
-    points: mapTrackPoints,
-    loading: mapTrackLoading,
-    activeKey: mapTrackActiveKey,
-    requestToken: mapTrackRequestToken,
-  } = usePlayerTrack(
-    serverId,
-    selectedUserId,
-    15,
-    activeSelectionToken
-  );
-  const [rawTrackPoints, setRawTrackPoints] = useState<LocalTrackPoint[]>([]);
+  const currentRunServerId = activeRouteRunId === null ? serverId : null;
+  const currentRunUserId = activeRouteRunId === null ? selectedUserId : null;
+  const { data: currentRouteRun } = useCurrentRouteRun(currentRunServerId, currentRunUserId);
+  const { data: selectedRouteRun } = useRouteRun(activeRouteRunId);
+  const activeRouteRun = activeRouteRunId ? selectedRouteRun : currentRouteRun;
+  const activeRouteRunPoints = useMemo(() => {
+    const points = activeRouteRun?.points ?? [];
+    if (points.length <= MAX_ROUTE_RUN_POINTS) return points;
+    return points.slice(points.length - MAX_ROUTE_RUN_POINTS);
+  }, [activeRouteRun]);
   const selectedTrailKey =
-    serverId && selectedUserId !== null ? `${serverId}:${selectedUserId}` : null;
+    serverId && selectedUserId !== null
+      ? `${serverId}:${selectedUserId}:${activeRouteRunId ?? "current"}`
+      : null;
 
   const backgroundColor = theme === "light" ? "#e6ebf5" : "#0b1220";
   const highlightColor = theme === "light" ? "#2563eb" : "#60a5fa";
@@ -623,85 +548,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     selectionTokenRef.current += 1;
     const token = selectionTokenRef.current;
     setActiveSelectionToken(token);
-    trailSeedKeyRef.current = selectedTrailKey;
-    seededForTokenRef.current = null;
-    setRawTrackPoints([]);
     if (import.meta.env.DEV) {
       console.debug("[trail] select", {
         token,
         serverId,
         userId: selectedUserId,
+        runId: activeRouteRunId,
       });
     }
-  }, [selectedTrailKey, selectedUserId, serverId]);
-
-  useEffect(() => {
-    if (!selectedTrailKey) return;
-    if (mapTrackRequestToken !== activeSelectionToken) return;
-    if (mapTrackActiveKey !== selectedTrailKey) return;
-    if (seededForTokenRef.current === activeSelectionToken) return;
-    if (mapTrackLoading) return;
-    setRawTrackPoints(buildSeededTrackPoints(mapTrackPoints));
-    seededForTokenRef.current = activeSelectionToken;
-  }, [
-    activeSelectionToken,
-    mapTrackActiveKey,
-    mapTrackLoading,
-    mapTrackPoints,
-    mapTrackRequestToken,
-    selectedTrailKey,
-  ]);
-
-  useEffect(() => {
-    if (!serverId || selectedUserId === null) return;
-    if (seededForTokenRef.current !== activeSelectionToken) return;
-    const selectedPlayer = players.find((player) => player.userId === selectedUserId);
-    if (!selectedPlayer) return;
-    const mapX = selectedPlayer.position?.mapX;
-    const mapY = selectedPlayer.position?.mapY;
-    if (
-      typeof mapX !== "number" ||
-      typeof mapY !== "number" ||
-      !Number.isFinite(mapX) ||
-      !Number.isFinite(mapY)
-    ) {
-      return;
-    }
-    const speedMph =
-      typeof selectedPlayer.speedMph === "number"
-        ? selectedPlayer.speedMph
-        : typeof selectedPlayer.speed === "number"
-          ? selectedPlayer.speed
-          : null;
-    setRawTrackPoints((prev) => {
-      const lastTs = prev[prev.length - 1]?.ts ?? null;
-      const nowMs = Date.now();
-      const ts =
-        typeof lastTs === "number" &&
-        Number.isFinite(lastTs) &&
-        lastTs < TRACK_TS_SECONDS_THRESHOLD
-          ? Math.floor(nowMs / 1000)
-          : nowMs;
-      return appendTrackPoint(prev, {
-        mapX,
-        mapY,
-        speedMph,
-        ts,
-      });
-    });
-  }, [activeSelectionToken, players, selectedUserId, serverId]);
-
-  useEffect(() => {
-    const key = trailSeedKeyRef.current;
-    if (!import.meta.env.DEV || !key) return;
-    console.debug("[track] session trail status", {
-      key,
-      seededForToken: seededForTokenRef.current,
-      activeSelectionToken,
-      backendSeedCount: mapTrackPoints.length,
-      localCount: rawTrackPoints.length,
-    });
-  }, [activeSelectionToken, mapTrackPoints.length, rawTrackPoints.length]);
+  }, [activeRouteRunId, selectedTrailKey, selectedUserId, serverId]);
 
   const playerById = useMemo(() => {
     const next = new Map<number, LiveMapPlayer>();
@@ -877,61 +732,89 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
   }, [featureCollection, mapReady, mapRef]);
 
-  const trackFeatureCollection = useMemo<PlayerTrackFeatureCollection>(() => {
-    if (!extent || rawTrackPoints.length < 2) {
-      return createEmptyTrackFeatureCollection();
+  const routeRunFeatureCollection = useMemo<RouteRunFeatureCollection>(() => {
+    if (!extent || !selectedTrailKey || activeRouteRunPoints.length < 2) {
+      return createEmptyRouteRunFeatureCollection();
     }
 
-    const segments: GeoJSON.Feature<GeoJSON.LineString, PlayerTrackFeatureProperties>[] = [];
-    for (let i = 1; i < rawTrackPoints.length; i += 1) {
-      const start = rawTrackPoints[i - 1];
-      const end = rawTrackPoints[i];
-      if (end.breakBefore) continue;
-      const dx = end.mapX - start.mapX;
-      const dy = end.mapY - start.mapY;
-      if (Math.hypot(dx, dy) <= ZERO_SEGMENT_THRESHOLD) continue;
+    const coordinates: [number, number][] = [];
+    let lastCoordinates: [number, number] | null = null;
+    let lastSpeedMph: number | null = null;
+    let lastTs = 0;
 
-      const startLngLat = worldPointToLngLat({ x: start.mapX, z: start.mapY });
-      const endLngLat = worldPointToLngLat({ x: end.mapX, z: end.mapY });
-      if (!startLngLat || !endLngLat) continue;
+    for (const point of activeRouteRunPoints) {
+      const mapX = typeof point.mapX === "number" ? point.mapX : null;
+      const mapY = typeof point.mapY === "number" ? point.mapY : null;
+      const worldX = typeof point.x === "number" ? point.x : null;
+      const worldZ = typeof point.z === "number" ? point.z : null;
+
+      let lngLat: [number, number] | null = null;
       if (
-        Math.abs(startLngLat[0] - endLngLat[0]) <= ZERO_SEGMENT_THRESHOLD &&
-        Math.abs(startLngLat[1] - endLngLat[1]) <= ZERO_SEGMENT_THRESHOLD
+        mapX !== null &&
+        mapY !== null &&
+        Number.isFinite(mapX) &&
+        Number.isFinite(mapY) &&
+        isLikelyNormalizedCoord(mapX) &&
+        isLikelyNormalizedCoord(mapY)
+      ) {
+        lngLat = worldPointToLngLat({ x: mapX, z: mapY });
+      } else if (
+        worldX !== null &&
+        worldZ !== null &&
+        Number.isFinite(worldX) &&
+        Number.isFinite(worldZ)
+      ) {
+        lngLat = worldPointToLngLat({ x: worldX, z: worldZ });
+      }
+
+      if (!lngLat) continue;
+
+      if (
+        lastCoordinates &&
+        Math.abs(lastCoordinates[0] - lngLat[0]) <= ZERO_SEGMENT_THRESHOLD &&
+        Math.abs(lastCoordinates[1] - lngLat[1]) <= ZERO_SEGMENT_THRESHOLD
       ) {
         continue;
       }
 
-      segments.push({
-        type: "Feature",
-        geometry: {
-          type: "LineString",
-          coordinates: [startLngLat, endLngLat],
-        },
-        properties: {
-          ts: end.ts,
-          speedMph:
-            typeof end.speedMph === "number"
-              ? end.speedMph
-              : typeof start.speedMph === "number"
-                ? start.speedMph
-                : null,
-        },
-      });
+      coordinates.push(lngLat);
+      lastCoordinates = lngLat;
+
+      if (typeof point.speedMph === "number" && Number.isFinite(point.speedMph)) {
+        lastSpeedMph = point.speedMph;
+      }
+      if (typeof point.ts === "number" && Number.isFinite(point.ts)) {
+        lastTs = point.ts;
+      }
     }
 
-    const cappedSegments =
-      segments.length > MAX_TRACK_SEGMENTS
-        ? segments.slice(segments.length - MAX_TRACK_SEGMENTS)
-        : segments;
-    return { type: "FeatureCollection", features: cappedSegments };
-  }, [extent, rawTrackPoints, worldPointToLngLat]);
+    if (coordinates.length < 2) {
+      return createEmptyRouteRunFeatureCollection();
+    }
 
-  const writeTrailGeojson = useCallback(
-    (token: number, label: string, data: PlayerTrackFeatureCollection) => {
+    return {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "LineString", coordinates },
+          properties: {
+            runId: activeRouteRun?.id ?? null,
+            routeCode: activeRouteRun?.route_code ?? null,
+            speedMph: lastSpeedMph,
+            ts: lastTs,
+          },
+        },
+      ],
+    };
+  }, [activeRouteRun, activeRouteRunPoints, extent, selectedTrailKey, worldPointToLngLat]);
+
+  const writeRouteRunGeojson = useCallback(
+    (token: number, label: string, data: RouteRunFeatureCollection) => {
       const activeToken = selectionTokenRef.current;
       const featureCount = data.features.length;
       if (import.meta.env.DEV) {
-        console.debug("[trail] setData", {
+        console.debug("[route-run] setData", {
           token,
           active: activeToken,
           featureCount,
@@ -940,7 +823,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }
       if (token !== activeToken) {
         if (import.meta.env.DEV) {
-          console.warn("[trail] blocked stale write", {
+          console.warn("[route-run] blocked stale write", {
             token,
             active: activeToken,
             featureCount,
@@ -951,13 +834,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }
       const map = mapRef.current;
       if (!map || !mapReady) return false;
-      const sourceCandidate = map.getSource(TRAIL_SOURCE_ID);
+      const sourceCandidate = map.getSource(ROUTE_RUN_SOURCE_ID);
       if (!sourceCandidate) {
         if (import.meta.env.DEV) {
-          console.debug("[trail] source missing; skipping setData", {
+          console.debug("[route-run] source missing; skipping setData", {
             token,
             active: activeToken,
-            sourceId: TRAIL_SOURCE_ID,
+            sourceId: ROUTE_RUN_SOURCE_ID,
             label,
           });
         }
@@ -976,15 +859,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   );
 
   useEffect(() => {
-    const empty = createEmptyTrackFeatureCollection();
-    trackFeatureCollectionRef.current = empty;
-    writeTrailGeojson(activeSelectionToken, "selection-clear", empty);
-  }, [activeSelectionToken, writeTrailGeojson]);
+    const empty = createEmptyRouteRunFeatureCollection();
+    routeRunFeatureCollectionRef.current = empty;
+    writeRouteRunGeojson(activeSelectionToken, "selection-clear", empty);
+  }, [activeSelectionToken, writeRouteRunGeojson]);
 
   useEffect(() => {
-    trackFeatureCollectionRef.current = trackFeatureCollection;
-    writeTrailGeojson(activeSelectionToken, "track-update", trackFeatureCollection);
-  }, [activeSelectionToken, trackFeatureCollection, writeTrailGeojson]);
+    routeRunFeatureCollectionRef.current = routeRunFeatureCollection;
+    writeRouteRunGeojson(activeSelectionToken, "run-update", routeRunFeatureCollection);
+  }, [activeSelectionToken, routeRunFeatureCollection, writeRouteRunGeojson]);
 
   const devLogStopsSourceWrite = useCallback(
     (
@@ -1398,6 +1281,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (map.getLayer("bg")) {
       map.setPaintProperty("bg", "background-color", backgroundColor);
     }
+    if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
+      map.setPaintProperty(ROUTE_RUN_LAYER_ID, "line-color", highlightColor);
+    }
     if (map.getLayer("players-selected-ring")) {
       map.setPaintProperty("players-selected-ring", "circle-stroke-color", highlightColor);
     }
@@ -1687,53 +1573,39 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         });
       });
 
-      map.addSource("player-track", {
-        type: "geojson",
-        data: trackFeatureCollectionRef.current,
-      });
-      map.addLayer({
-        id: "player-track-line",
-        type: "line",
-        source: "player-track",
-        layout: {
-          "line-join": "round",
-          "line-cap": "round",
-        },
-        paint: {
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            10,
-            2,
-            14,
-            4,
-            17,
-            7,
-          ],
-          "line-blur": 0.6,
-          "line-opacity": 0.85,
-          "line-color": [
-            "interpolate",
-            ["linear"],
-            ["coalesce", ["get", "speedMph"], 0],
-            0,
-            "#ef4444",
-            5,
-            "#f97316",
-            12,
-            "#fb923c",
-            20,
-            "#fde047",
-            30,
-            "#4ade80",
-            40,
-            "#22d3ee",
-            55,
-            "#3b82f6",
-          ],
-        },
-      });
+      if (!map.getSource(ROUTE_RUN_SOURCE_ID)) {
+        map.addSource(ROUTE_RUN_SOURCE_ID, {
+          type: "geojson",
+          data: routeRunFeatureCollectionRef.current,
+        });
+      }
+      if (!map.getLayer(ROUTE_RUN_LAYER_ID)) {
+        map.addLayer({
+          id: ROUTE_RUN_LAYER_ID,
+          type: "line",
+          source: ROUTE_RUN_SOURCE_ID,
+          layout: {
+            "line-join": "round",
+            "line-cap": "round",
+          },
+          paint: {
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              2,
+              14,
+              4,
+              17,
+              7,
+            ],
+            "line-blur": 0.6,
+            "line-opacity": 0.88,
+            "line-color": highlightColor,
+          },
+        });
+      }
 
       map.addSource("players", {
         type: "geojson",

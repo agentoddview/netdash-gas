@@ -12,6 +12,7 @@ export type LiveMapProps = {
   servers: Server[];
   selectedServerId: string | null;
   highlightedPlayerId: number | null;
+  activeRouteRunId?: string | null;
   onSelect: (id: string) => void;
   onSelectPlayer?: (value: number | null | ((prev: number | null) => number | null)) => void;
   isFullscreen?: boolean;
@@ -47,6 +48,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   selectedServerId,
   onSelect,
   highlightedPlayerId,
+  activeRouteRunId = null,
   onSelectPlayer,
   isFullscreen = false,
   onToggleFullscreen,
@@ -219,6 +221,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
           players={mapPlayers}
           serverId={currentServer?.serverId ?? null}
           selectedUserId={highlightedPlayerId}
+          activeRouteRunId={activeRouteRunId}
           onSelectUserId={handleSelectUserId}
           followSelected={followSelected}
           centerOnUserRequest={centerOnPlayerRequest}

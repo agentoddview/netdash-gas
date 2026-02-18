@@ -3,6 +3,7 @@ import { Bus, Check, Copy, Crosshair, MapPin, X } from "lucide-react";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { useAvatar } from "../hooks/useAvatar";
+import { useRouteRuns } from "../hooks/useRouteRuns";
 import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
 import { nameColorForPlayer } from "../utils/nameColor";
 import { Avatar } from "./Avatar";
@@ -12,8 +13,11 @@ export type LivePlayerMenuProps = {
   player: Player | null;
   serverId?: string | null;
   serverLabel?: string | null;
+  activeRouteRunId?: string | null;
   onViewPage: () => void;
   onCenterOnMap?: () => void;
+  onSelectRouteRun?: (runId: string) => void;
+  onBackToCurrentRun?: () => void;
   onClose?: () => void;
 };
 
@@ -39,6 +43,15 @@ const formatMapPercent = (value: number | null | undefined) => {
   return `${Math.round(value * 100)}%`;
 };
 
+const formatRunDuration = (value: number | null | undefined) => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "0m";
+  const totalSeconds = Math.floor(value);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+};
+
 const stripLeadingBusWord = (value: string | null | undefined): string | null => {
   if (typeof value !== "string" || value.trim().length === 0) return null;
   return value.trim().replace(/^bus\s+/i, "");
@@ -48,12 +61,20 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   player,
   serverId,
   serverLabel,
+  activeRouteRunId = null,
   onViewPage,
   onCenterOnMap,
+  onSelectRouteRun,
+  onBackToCurrentRun,
   onClose,
 }) => {
   const { theme } = useTheme();
   const { avatarUrl, loading: avatarLoading } = useAvatar(player?.userId ?? null);
+  const { data: routeRuns = [], isLoading: routeRunsLoading, error: routeRunsError } = useRouteRuns(
+    serverId ?? null,
+    player?.userId ?? null,
+    24
+  );
   const [copied, setCopied] = useState(false);
 
   const profilePath = player ? `/players/${player.userId}` : "";
@@ -290,6 +311,58 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
                   <Crosshair size={14} />
                   Center on Map
                 </button>
+              ) : null}
+            </section>
+
+            <section className="live-player-menu__runs-card">
+              <div className="live-player-menu__runs-header">
+                <p className="live-player-menu__runs-title">Route Runs (Last 24h)</p>
+                {activeRouteRunId && onBackToCurrentRun ? (
+                  <button
+                    type="button"
+                    className="live-player-menu__runs-back"
+                    onClick={onBackToCurrentRun}
+                  >
+                    Back to Current Run
+                  </button>
+                ) : null}
+              </div>
+              {routeRunsLoading ? (
+                <p className="live-player-menu__runs-muted">Loading route runs...</p>
+              ) : null}
+              {routeRunsError ? (
+                <p className="live-player-menu__runs-muted">Unable to load route runs.</p>
+              ) : null}
+              {!routeRunsLoading && !routeRunsError && routeRuns.length === 0 ? (
+                <p className="live-player-menu__runs-muted">No runs in the last 24 hours.</p>
+              ) : null}
+              {!routeRunsLoading && !routeRunsError && routeRuns.length > 0 ? (
+                <div className="live-player-menu__runs-list">
+                  {routeRuns.map((run) => {
+                    const rowClassName =
+                      run.id === activeRouteRunId
+                        ? "live-player-menu__runs-row live-player-menu__runs-row--active"
+                        : "live-player-menu__runs-row";
+                    return (
+                      <button
+                        key={run.id}
+                        type="button"
+                        className={rowClassName}
+                        onClick={() => onSelectRouteRun?.(run.id)}
+                      >
+                        <span className="live-player-menu__runs-route">
+                          {run.route_code || "Unknown route"}
+                        </span>
+                        <span className="live-player-menu__runs-meta">
+                          {formatRunDuration(run.duration_s)}
+                        </span>
+                        <span className="live-player-menu__runs-meta">
+                          {run.vehicle || "Unknown vehicle"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               ) : null}
             </section>
             </>
