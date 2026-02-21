@@ -1,7 +1,7 @@
 import React from "react";
-import { LayoutList, UserRound } from "lucide-react";
+import { LayoutList, Search, UserRound } from "lucide-react";
 
-export type PanelMode = "servers" | "player";
+export type PanelMode = "servers" | "player" | "stops";
 
 type PanelModeRowProps = {
   mode: PanelMode;
@@ -30,6 +30,15 @@ const PanelModeRow: React.FC<PanelModeRowProps> = ({ mode, setMode }) => {
           aria-label="Live Player"
         >
           <UserRound size={16} />
+        </button>
+        <button
+          type="button"
+          className={`panel-mode-row__icon-btn ${mode === "stops" ? "panel-mode-row__icon-btn--active" : ""}`}
+          onClick={() => setMode("stops")}
+          title="Stop Select"
+          aria-label="Stop Select"
+        >
+          <Search size={16} />
         </button>
       </div>
     </div>

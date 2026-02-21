@@ -8,7 +8,7 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
-import { isValidVehicle } from "../api/routeRuns";
+import { isRoutedRouteCode, isValidVehicle } from "../api/routeRuns";
 import { useCurrentRouteRun } from "../hooks/useCurrentRouteRun";
 import { useRouteRun } from "../hooks/useRouteRun";
 import {
@@ -21,12 +21,25 @@ import {
 } from "./coords";
 import { getRoleColor } from "../utils/roleColor";
 import {
+  HIGHLIGHTED_ROUTE_STOPS_LAYER_ID,
+  HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID,
+  STOP_SELECT_LAYER_ID,
+  STOP_SELECT_SOURCE_ID,
   STOPS_LAYER_ID,
   STOPS_SOURCE_ID,
   buildStopsGeoJson,
+  type HighlightedRouteStopFeatureProperties,
+  type HighlightedRouteStopState,
+  type Stop,
   type StopFeatureProperties,
+  type StopSelectFeatureProperties,
   stopsWorld,
 } from "./stops";
+import {
+  getFallbackOrderedStopsForRoute,
+  isStopUnknown,
+  normalizeStopNameKey,
+} from "./routeStopOrdering";
 import { WORLD_BOUNDS } from "./worldBounds";
 
 export type LiveMapPlayer = {
@@ -45,6 +58,9 @@ export type LiveMapPlayer = {
   bus?: string | null;
   cash?: number | null;
   routeCode?: string | null;
+  currentStopCode?: string | null;
+  nextStop?: string | null;
+  orderedRouteStops?: string[] | null;
   freedriveEnabled?: boolean | null;
 };
 
@@ -54,6 +70,7 @@ export type LiveMapMaplibreProps = {
   players: LiveMapPlayer[];
   serverId?: string | null;
   selectedUserId: number | null;
+  selectedStopName?: string | null;
   activeRouteRunId?: string | null;
   onSelectUserId: (userId: number | null) => void;
   followSelected?: boolean;
@@ -75,7 +92,7 @@ type HoverState = {
 
 type StopHoverState = {
   name: string;
-  routesText: string;
+  detail: string;
   x: number;
   y: number;
 };
@@ -108,6 +125,13 @@ type StopsBuildDepsSnapshot = {
   pagePath: string;
   serverId: string | null;
 };
+
+type HighlightedRouteStopFeatureCollection = GeoJSON.FeatureCollection<
+  GeoJSON.Point,
+  HighlightedRouteStopFeatureProperties
+>;
+
+type StopSelectFeatureCollection = GeoJSON.FeatureCollection<GeoJSON.Point, StopSelectFeatureProperties>;
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 const withBase = (path: string) => `${BASE_URL.replace(/\/?$/, "/")}${path.replace(/^\//, "")}`;
@@ -162,6 +186,16 @@ const isLikelyNormalizedCoord = (value: number) =>
   Number.isFinite(value) && value >= NORMALIZED_MIN && value <= NORMALIZED_MAX;
 
 const createEmptyRouteRunFeatureCollection = (): RouteRunFeatureCollection => ({
+  type: "FeatureCollection",
+  features: [],
+});
+
+const createEmptyHighlightedRouteStopsCollection = (): HighlightedRouteStopFeatureCollection => ({
+  type: "FeatureCollection",
+  features: [],
+});
+
+const createEmptyStopSelectCollection = (): StopSelectFeatureCollection => ({
   type: "FeatureCollection",
   features: [],
 });
@@ -341,6 +375,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   players,
   serverId = null,
   selectedUserId,
+  selectedStopName = null,
   activeRouteRunId = null,
   onSelectUserId,
   followSelected = false,
@@ -396,6 +431,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     type: "FeatureCollection",
     features: [],
   });
+  const highlightedRouteStopsFeatureCollectionRef = useRef<HighlightedRouteStopFeatureCollection>(
+    createEmptyHighlightedRouteStopsCollection()
+  );
+  const stopSelectFeatureCollectionRef = useRef<StopSelectFeatureCollection>(
+    createEmptyStopSelectCollection()
+  );
   const mapInstanceIdRef = useRef(0);
   const stopsBuiltExtentKeyRef = useRef<string | null>(null);
   const stopsBuildCountRef = useRef(0);
@@ -437,6 +478,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const borderColor = theme === "light" ? "#0b0f1e" : "#0b0f1e";
   const stopFillColor = theme === "light" ? "#f97316" : "#fb923c";
   const stopStrokeColor = theme === "light" ? "#ffffff" : "#0b0f1e";
+  const routeStopPassedColor = theme === "light" ? "#16a34a" : "#22c55e";
+  const routeStopNextColor = theme === "light" ? "#ea580c" : "#fb923c";
+  const routeStopFutureColor = theme === "light" ? "#64748b" : "#94a3b8";
+  const routeStopStrokeColor = theme === "light" ? "#f8fafc" : "#0b1220";
+  const stopSelectColor = theme === "light" ? "#0284c7" : "#22d3ee";
+  const stopSelectStrokeColor = theme === "light" ? "#f8fafc" : "#0b1220";
 
   const doInitialFit = useCallback(
     (
@@ -649,6 +696,19 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     playerByIdRef.current = playerById;
   }, [playerById]);
 
+  const stopByNameKey = useMemo(() => {
+    const next = new Map<string, Stop>();
+    for (const stop of stopsWorld) {
+      next.set(normalizeStopNameKey(stop.name), stop);
+    }
+    return next;
+  }, []);
+
+  const selectedPlayer = useMemo(() => {
+    if (selectedUserId === null) return null;
+    return players.find((player) => player.userId === selectedUserId) ?? null;
+  }, [players, selectedUserId]);
+
   const worldToMapSamples = useMemo<WorldToMapSample[]>(() => {
     const samples: WorldToMapSample[] = [];
     for (const player of players) {
@@ -727,6 +787,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [extent, worldToMapLinear]
   );
 
+  const worldStopPointToLngLat = useCallback(
+    (point: { x: number; z: number }): [number, number] | null => {
+      if (!extent) return null;
+      return worldToLngLat(point, extent, {
+        linear: null,
+        fallbackBounds: WORLD_BOUNDS,
+      });
+    },
+    [extent]
+  );
+
   const worldPointToMapXY = useCallback(
     (point: { x: number; z: number }): [number, number] | null =>
       worldToMapXY(point, {
@@ -734,6 +805,107 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }),
     [worldToMapLinear]
   );
+
+  const highlightedRouteStopsFeatureCollection = useMemo<HighlightedRouteStopFeatureCollection>(() => {
+    if (!extent || !selectedPlayer) return createEmptyHighlightedRouteStopsCollection();
+    if (!isRoutedRouteCode(selectedPlayer.routeCode)) {
+      return createEmptyHighlightedRouteStopsCollection();
+    }
+    const vehicleValue =
+      selectedPlayer.vehicle === null || selectedPlayer.vehicle === undefined
+        ? null
+        : String(selectedPlayer.vehicle);
+    if (!isValidVehicle(vehicleValue)) {
+      return createEmptyHighlightedRouteStopsCollection();
+    }
+
+    const backendOrderedStops =
+      Array.isArray(selectedPlayer.orderedRouteStops) && selectedPlayer.orderedRouteStops.length > 0
+        ? selectedPlayer.orderedRouteStops
+            .map((stop) => (typeof stop === "string" ? stop.trim() : ""))
+            .filter((stop) => stop.length > 0)
+        : null;
+    const routeCode = (selectedPlayer.routeCode ?? "").trim();
+    const orderedStops = backendOrderedStops ?? getFallbackOrderedStopsForRoute(routeCode);
+    if (!orderedStops || orderedStops.length === 0) {
+      return createEmptyHighlightedRouteStopsCollection();
+    }
+
+    const currentStop = typeof selectedPlayer.currentStopCode === "string" ? selectedPlayer.currentStopCode.trim() : "";
+    const nextStop = typeof selectedPlayer.nextStop === "string" ? selectedPlayer.nextStop.trim() : "";
+    const isCurrentStopUnknown = isStopUnknown(currentStop);
+    const orderedKeys = orderedStops.map((stop) => normalizeStopNameKey(stop));
+    const currentIdx = isCurrentStopUnknown ? -1 : orderedKeys.indexOf(normalizeStopNameKey(currentStop));
+    const nextStopIdxByName = nextStop.length > 0 ? orderedKeys.indexOf(normalizeStopNameKey(nextStop)) : -1;
+    const nextStopIdxBySequence =
+      currentIdx >= 0 && currentIdx + 1 < orderedStops.length ? currentIdx + 1 : -1;
+    const nextStopIdx = nextStopIdxByName >= 0 ? nextStopIdxByName : nextStopIdxBySequence;
+
+    const features: GeoJSON.Feature<GeoJSON.Point, HighlightedRouteStopFeatureProperties>[] = [];
+    orderedStops.forEach((stopName, index) => {
+      const stopKey = normalizeStopNameKey(stopName);
+      if (stopKey.length === 0) return;
+      const stop = stopByNameKey.get(stopKey);
+      if (!stop) return;
+      const coords = worldStopPointToLngLat({ x: stop.x, z: stop.z });
+      if (!coords) return;
+
+      let state: HighlightedRouteStopState = "future";
+      if (!isCurrentStopUnknown) {
+        const isNext = nextStopIdx >= 0 && index === nextStopIdx && (currentIdx < 0 || index > currentIdx);
+        if (isNext) {
+          state = "next";
+        } else if (currentIdx >= 0 && index <= currentIdx) {
+          state = "passed";
+        }
+      }
+
+      features.push({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: coords,
+        },
+        properties: {
+          stopName,
+          routeCode,
+          state,
+          hoverDetail: `Route ${routeCode}`,
+        },
+      });
+    });
+
+    return {
+      type: "FeatureCollection",
+      features,
+    };
+  }, [extent, selectedPlayer, stopByNameKey, worldStopPointToLngLat]);
+
+  const stopSelectFeatureCollection = useMemo<StopSelectFeatureCollection>(() => {
+    if (!extent || !selectedStopName) return createEmptyStopSelectCollection();
+    const selectedKey = normalizeStopNameKey(selectedStopName);
+    if (!selectedKey) return createEmptyStopSelectCollection();
+    const stop = stopByNameKey.get(selectedKey);
+    if (!stop) return createEmptyStopSelectCollection();
+    const coords = worldStopPointToLngLat({ x: stop.x, z: stop.z });
+    if (!coords) return createEmptyStopSelectCollection();
+    return {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: coords,
+          },
+          properties: {
+            stopName: stop.name,
+            hoverDetail: "Selected stop",
+          },
+        },
+      ],
+    };
+  }, [extent, selectedStopName, stopByNameKey, worldStopPointToLngLat]);
 
 
   useEffect(() => {
@@ -815,6 +987,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       source.setData(featureCollection);
     }
   }, [featureCollection, mapReady, mapRef]);
+
+  useEffect(() => {
+    highlightedRouteStopsFeatureCollectionRef.current = highlightedRouteStopsFeatureCollection;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource(HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID) as GeoJSONSource | undefined;
+    if (source) {
+      source.setData(highlightedRouteStopsFeatureCollection);
+    }
+  }, [highlightedRouteStopsFeatureCollection, mapReady, mapRef]);
+
+  useEffect(() => {
+    stopSelectFeatureCollectionRef.current = stopSelectFeatureCollection;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource(STOP_SELECT_SOURCE_ID) as GeoJSONSource | undefined;
+    if (source) {
+      source.setData(stopSelectFeatureCollection);
+    }
+  }, [mapReady, mapRef, stopSelectFeatureCollection]);
 
   const routeRunBuild = useMemo<{
     featureCollection: RouteRunFeatureCollection;
@@ -1442,7 +1634,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const moved =
       !prev ||
       prev.name !== next.name ||
-      prev.routesText !== next.routesText ||
+      prev.detail !== next.detail ||
       Math.abs(prev.x - next.x) > 4 ||
       Math.abs(prev.y - next.y) > 4;
     if (moved) {
@@ -1564,7 +1756,40 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.setPaintProperty(STOPS_LAYER_ID, "circle-color", stopFillColor);
       map.setPaintProperty(STOPS_LAYER_ID, "circle-stroke-color", stopStrokeColor);
     }
-  }, [backgroundColor, highlightColor, mapReady, mapRef, stopFillColor, stopStrokeColor]);
+    if (map.getLayer(HIGHLIGHTED_ROUTE_STOPS_LAYER_ID)) {
+      map.setPaintProperty(HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, "circle-color", [
+        "match",
+        ["get", "state"],
+        "passed",
+        routeStopPassedColor,
+        "next",
+        routeStopNextColor,
+        routeStopFutureColor,
+      ]);
+      map.setPaintProperty(
+        HIGHLIGHTED_ROUTE_STOPS_LAYER_ID,
+        "circle-stroke-color",
+        routeStopStrokeColor
+      );
+    }
+    if (map.getLayer(STOP_SELECT_LAYER_ID)) {
+      map.setPaintProperty(STOP_SELECT_LAYER_ID, "circle-color", stopSelectColor);
+      map.setPaintProperty(STOP_SELECT_LAYER_ID, "circle-stroke-color", stopSelectStrokeColor);
+    }
+  }, [
+    backgroundColor,
+    highlightColor,
+    mapReady,
+    mapRef,
+    routeStopFutureColor,
+    routeStopNextColor,
+    routeStopPassedColor,
+    routeStopStrokeColor,
+    stopFillColor,
+    stopSelectColor,
+    stopSelectStrokeColor,
+    stopStrokeColor,
+  ]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1654,6 +1879,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       type: "FeatureCollection",
       features: [],
     };
+    highlightedRouteStopsFeatureCollectionRef.current = createEmptyHighlightedRouteStopsCollection();
+    stopSelectFeatureCollectionRef.current = createEmptyStopSelectCollection();
     stopsBuiltExtentKeyRef.current = null;
     stopsBuildCountRef.current = 0;
     stopsBuildDepsRef.current = null;
@@ -1712,7 +1939,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const getStopHover = (event: MapLayerMouseEvent): StopHoverState | null => {
       const feature = event.features?.[0];
       if (!feature) return null;
-      const nameRaw = feature.properties?.name;
+      const nameRaw = feature.properties?.stopName ?? feature.properties?.name;
+      const hoverDetailRaw = feature.properties?.hoverDetail;
+      const routeCodeRaw = feature.properties?.routeCode;
       const routesTextRaw = feature.properties?.routesText;
       const routesRaw = feature.properties?.routes;
       const name =
@@ -1732,7 +1961,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           : routesFromArray.trim().length > 0
             ? routesFromArray
             : "Unknown";
-      return { name, routesText, x: event.point.x, y: event.point.y };
+      const routeCode =
+        typeof routeCodeRaw === "string" && routeCodeRaw.trim().length > 0
+          ? routeCodeRaw.trim()
+          : null;
+      const detail =
+        typeof hoverDetailRaw === "string" && hoverDetailRaw.trim().length > 0
+          ? hoverDetailRaw
+          : routeCode
+            ? `Route ${routeCode}`
+            : `Routes: ${routesText}`;
+      return { name, detail, x: event.point.x, y: event.point.y };
     };
 
     const handleStopEnter = (event: MapLayerMouseEvent) => {
@@ -1947,6 +2186,78 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         });
       }
 
+      if (!map.getSource(HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID)) {
+        map.addSource(HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID, {
+          type: "geojson",
+          data: highlightedRouteStopsFeatureCollectionRef.current,
+        });
+      }
+
+      if (!map.getLayer(HIGHLIGHTED_ROUTE_STOPS_LAYER_ID)) {
+        map.addLayer({
+          id: HIGHLIGHTED_ROUTE_STOPS_LAYER_ID,
+          type: "circle",
+          source: HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID,
+          paint: {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              9,
+              3.75,
+              13,
+              5.75,
+              16,
+              7.25,
+            ],
+            "circle-color": [
+              "match",
+              ["get", "state"],
+              "passed",
+              routeStopPassedColor,
+              "next",
+              routeStopNextColor,
+              routeStopFutureColor,
+            ],
+            "circle-stroke-color": routeStopStrokeColor,
+            "circle-stroke-width": 1.45,
+            "circle-opacity": 0.95,
+          },
+        });
+      }
+
+      if (!map.getSource(STOP_SELECT_SOURCE_ID)) {
+        map.addSource(STOP_SELECT_SOURCE_ID, {
+          type: "geojson",
+          data: stopSelectFeatureCollectionRef.current,
+        });
+      }
+
+      if (!map.getLayer(STOP_SELECT_LAYER_ID)) {
+        map.addLayer({
+          id: STOP_SELECT_LAYER_ID,
+          type: "circle",
+          source: STOP_SELECT_SOURCE_ID,
+          paint: {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              9,
+              4.5,
+              13,
+              6.5,
+              16,
+              8,
+            ],
+            "circle-color": stopSelectColor,
+            "circle-stroke-color": stopSelectStrokeColor,
+            "circle-stroke-width": 2.2,
+            "circle-opacity": 0.98,
+          },
+        });
+      }
+
       if (boundsRef) {
         boundsRef.current = bounds;
       }
@@ -2012,6 +2323,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.off("mouseenter", STOPS_LAYER_ID, handleStopEnter);
       map.off("mousemove", STOPS_LAYER_ID, handleStopMove);
       map.off("mouseleave", STOPS_LAYER_ID, handleStopLeave);
+      map.off("mouseenter", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopEnter);
+      map.off("mousemove", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopMove);
+      map.off("mouseleave", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopLeave);
+      map.off("mouseenter", STOP_SELECT_LAYER_ID, handleStopEnter);
+      map.off("mousemove", STOP_SELECT_LAYER_ID, handleStopMove);
+      map.off("mouseleave", STOP_SELECT_LAYER_ID, handleStopLeave);
       map.off("click", handleMapClick);
       map.on("mousemove", "players-dots", handleMove);
       map.on("mouseleave", "players-dots", handleLeave);
@@ -2019,6 +2336,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.on("mouseenter", STOPS_LAYER_ID, handleStopEnter);
       map.on("mousemove", STOPS_LAYER_ID, handleStopMove);
       map.on("mouseleave", STOPS_LAYER_ID, handleStopLeave);
+      map.on("mouseenter", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopEnter);
+      map.on("mousemove", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopMove);
+      map.on("mouseleave", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopLeave);
+      map.on("mouseenter", STOP_SELECT_LAYER_ID, handleStopEnter);
+      map.on("mousemove", STOP_SELECT_LAYER_ID, handleStopMove);
+      map.on("mouseleave", STOP_SELECT_LAYER_ID, handleStopLeave);
       map.on("click", handleMapClick);
 
       setMapReady(true);
@@ -2057,6 +2380,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.off("mouseenter", STOPS_LAYER_ID, handleStopEnter);
       map.off("mousemove", STOPS_LAYER_ID, handleStopMove);
       map.off("mouseleave", STOPS_LAYER_ID, handleStopLeave);
+      map.off("mouseenter", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopEnter);
+      map.off("mousemove", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopMove);
+      map.off("mouseleave", HIGHLIGHTED_ROUTE_STOPS_LAYER_ID, handleStopLeave);
+      map.off("mouseenter", STOP_SELECT_LAYER_ID, handleStopEnter);
+      map.off("mousemove", STOP_SELECT_LAYER_ID, handleStopMove);
+      map.off("mouseleave", STOP_SELECT_LAYER_ID, handleStopLeave);
       map.off("click", handleMapClick);
       map.off("dragstart", registerInteraction);
       map.off("zoomstart", registerInteraction);
@@ -2080,7 +2409,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     scheduleAutoFit,
     containerReady,
     startEnsureInitialFit,
+    routeStopFutureColor,
+    routeStopNextColor,
+    routeStopPassedColor,
+    routeStopStrokeColor,
     stopFillColor,
+    stopSelectColor,
+    stopSelectStrokeColor,
     stopStrokeColor,
   ]);
 
@@ -2169,12 +2504,20 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
               transform: "translate(10px, -10px)",
             }}
           >
-            <div className="tooltip-row">
-              <span className="username-link">{stopHoverState.name}</span>
-            </div>
-            <div className="tooltip-row">
-              <span className="pill">Routes: {stopHoverState.routesText}</span>
-            </div>
+            {stopHoverState.detail.startsWith("Route ") ? (
+              <div className="tooltip-row">
+                <span className="username-link">{`${stopHoverState.name} • ${stopHoverState.detail}`}</span>
+              </div>
+            ) : (
+              <>
+                <div className="tooltip-row">
+                  <span className="username-link">{stopHoverState.name}</span>
+                </div>
+                <div className="tooltip-row">
+                  <span className="pill">{stopHoverState.detail}</span>
+                </div>
+              </>
+            )}
           </div>
         ) : null}
       </div>

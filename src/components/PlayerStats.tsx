@@ -8,6 +8,7 @@ export interface PlayerStatsProps {
   speedMph?: number | null;
   routeCode?: string | number | null;
   currentStopCode?: string | null;
+  nextStop?: string | null;
   serviceName?: string | null;
 }
 
@@ -36,6 +37,7 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
   speedMph,
   routeCode,
   currentStopCode,
+  nextStop,
   serviceName,
 }) => {
   const stats: { label: string; value: string; title?: string }[] = [];
@@ -61,7 +63,13 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
     typeof currentStopCode === "string" && currentStopCode.trim().length > 0
       ? currentStopCode.trim()
       : "N/A";
-  stats.push({ label: "Stop", value: stopValue, title: stopValue });
+  stats.push({ label: "Current Stop", value: stopValue, title: stopValue });
+
+  const nextStopValue =
+    typeof nextStop === "string" && nextStop.trim().length > 0
+      ? nextStop.trim()
+      : "—";
+  stats.push({ label: "Next Stop", value: nextStopValue, title: nextStopValue });
 
   const milesVal = formatMiles(miles);
   stats.push({ label: "Miles", value: milesVal ?? "0" });

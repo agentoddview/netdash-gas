@@ -183,6 +183,11 @@
   overflow-y: auto;
 }
 
+.left-panel-view--stops {
+  min-height: 0;
+  overflow-y: auto;
+}
+
 @keyframes left-panel-enter {
   from {
     opacity: 0;

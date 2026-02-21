@@ -7,11 +7,13 @@ import LiveMapMaplibre, {
 } from "./map/LiveMapMaplibre";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, Settings } from "lucide-react";
+import { parseOrderedStops } from "./map/routeStopOrdering";
 
 export type LiveMapProps = {
   servers: Server[];
   selectedServerId: string | null;
   highlightedPlayerId: number | null;
+  selectedStopName?: string | null;
   activeRouteRunId?: string | null;
   onSelect: (id: string) => void;
   onSelectPlayer?: (value: number | null | ((prev: number | null) => number | null)) => void;
@@ -48,6 +50,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   selectedServerId,
   onSelect,
   highlightedPlayerId,
+  selectedStopName = null,
   activeRouteRunId = null,
   onSelectPlayer,
   isFullscreen = false,
@@ -110,6 +113,14 @@ const LiveMap: React.FC<LiveMapProps> = ({
   const mapPlayers = useMemo<LiveMapPlayer[]>(() => {
     if (!currentServer?.players) return [];
     return currentServer.players.map((player) => {
+      const livePlayer = player as typeof player & {
+        currentStop?: string | null;
+        nextStop?: string | null;
+        routeStops?: unknown;
+        orderedStops?: unknown;
+        routeStopOrder?: unknown;
+        routeStopOrdering?: unknown;
+      };
       const mapX = player.position?.mapX;
       const mapY = player.position?.mapY;
       const position =
@@ -121,6 +132,13 @@ const LiveMap: React.FC<LiveMapProps> = ({
               y: typeof player.position?.worldZ === "number" ? player.position.worldZ : undefined,
             }
           : undefined;
+      const orderedRouteStops =
+        parseOrderedStops(player.orderedRouteStops) ??
+        parseOrderedStops(livePlayer.orderedStops) ??
+        parseOrderedStops(livePlayer.routeStops) ??
+        parseOrderedStops(livePlayer.routeStopOrder) ??
+        parseOrderedStops(livePlayer.routeStopOrdering);
+
       return {
         userId: player.userId,
         name: player.username,
@@ -137,6 +155,9 @@ const LiveMap: React.FC<LiveMapProps> = ({
         bus: player.bus ?? null,
         cash: player.cash ?? null,
         routeCode: player.routeCode ?? null,
+        currentStopCode: player.currentStopCode ?? livePlayer.currentStop ?? null,
+        nextStop: player.nextStop ?? livePlayer.nextStop ?? null,
+        orderedRouteStops,
         freedriveEnabled: player.freedriveEnabled ?? null,
       };
     });
@@ -221,6 +242,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
           players={mapPlayers}
           serverId={currentServer?.serverId ?? null}
           selectedUserId={highlightedPlayerId}
+          selectedStopName={selectedStopName}
           activeRouteRunId={activeRouteRunId}
           onSelectUserId={handleSelectUserId}
           followSelected={followSelected}

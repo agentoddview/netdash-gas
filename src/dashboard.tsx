@@ -7,6 +7,7 @@ import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
 import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
+import StopSelectMenu, { type StopSelectBusSelection } from "./components/StopSelectMenu";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
@@ -42,6 +43,8 @@ export type Player = {
   bus?: string | null;
   routeCode?: string | null;
   currentStopCode?: string | null;
+  nextStop?: string | null;
+  orderedRouteStops?: string[] | null;
   stopsServed?: number | null;
   freedriveEnabled?: boolean | null;
   cash: number | null;
@@ -158,6 +161,7 @@ const DashboardPage: React.FC = () => {
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [panelMode, setPanelMode] = useState<PanelMode>("servers");
   const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
+  const [selectedStopName, setSelectedStopName] = useState<string | null>(null);
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
   const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
@@ -395,6 +399,19 @@ const DashboardPage: React.FC = () => {
     applySelection("list", null);
   };
 
+  const handleSelectBusFromStopMenu = useCallback(
+    (selection: StopSelectBusSelection) => {
+      const nextServerId = selection.serverId?.trim() || currentServerId || null;
+      if (nextServerId && nextServerId !== currentServerId) {
+        setSelectedServerId(nextServerId);
+      }
+      applySelection("list", selection.userId);
+      setPanelMode("player");
+      setCenterOnPlayerNonce((current) => current + 1);
+    },
+    [applySelection, currentServerId]
+  );
+
   useEffect(() => {
     setActiveRouteRunId(null);
     setSelectedRouteRunId(null);
@@ -430,7 +447,13 @@ const DashboardPage: React.FC = () => {
       activeTab="main"
       liveLabel={loading ? "Syncing" : "Live"}
       styles={globalStyles}
-      drawerTitle={panelMode === "servers" ? "Servers & Players" : "Live Player Menu"}
+      drawerTitle={
+        panelMode === "servers"
+          ? "Servers & Players"
+          : panelMode === "player"
+            ? "Live Player Menu"
+            : "Stop Select"
+      }
       panelModeRow={<PanelModeRow mode={panelMode} setMode={setPanelMode} />}
       drawerOpen
       serverSelect={
@@ -516,7 +539,7 @@ const DashboardPage: React.FC = () => {
                   );
                 })}
             </div>
-          ) : (
+          ) : panelMode === "player" ? (
             <LivePlayerMenu
               player={selectedPlayerContext?.player ?? null}
               serverId={selectedPlayerContext?.serverId ?? null}
@@ -529,6 +552,13 @@ const DashboardPage: React.FC = () => {
               onBackToCurrentRun={handleBackToCurrentRun}
               onClose={handleClearSelectedPlayer}
             />
+          ) : (
+            <StopSelectMenu
+              serverId={currentServerId || null}
+              selectedStopName={selectedStopName}
+              onSelectStop={setSelectedStopName}
+              onSelectBus={handleSelectBusFromStopMenu}
+            />
           )}
         </div>
       }
@@ -538,6 +568,7 @@ const DashboardPage: React.FC = () => {
         selectedServerId={currentServerId || null}
         onSelect={handleSelectServer}
         highlightedPlayerId={highlightedPlayerId}
+        selectedStopName={selectedStopName}
         activeRouteRunId={activeRouteRunId}
         onSelectPlayer={handleSelectPlayerFromMap}
         followSelected={selectionSource === "list"}

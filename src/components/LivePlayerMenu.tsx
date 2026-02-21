@@ -99,6 +99,7 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
         : null;
   const routeCodeValue = hasValue(player?.routeCode) ? player?.routeCode?.trim() : "N/A";
   const stopCodeValue = hasValue(player?.currentStopCode) ? player?.currentStopCode?.trim() : "N/A";
+  const nextStopValue = hasValue(player?.nextStop) ? player?.nextStop?.trim() : "—";
   const serviceStatus =
     typeof player?.freedriveEnabled === "boolean"
       ? player.freedriveEnabled
@@ -257,7 +258,8 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
               </div>
               <div className="live-player-menu__badges">
                 <span className="live-player-menu__badge">Server {serverLabel || serverId || "N/A"}</span>
-                <span className="live-player-menu__badge">Stop {stopCodeValue}</span>
+                <span className="live-player-menu__badge">Current Stop: {stopCodeValue}</span>
+                <span className="live-player-menu__badge">Next: {nextStopValue}</span>
               </div>
             </section>
 

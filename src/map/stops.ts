@@ -15,8 +15,26 @@ export type StopFeatureProperties = {
   routesText: string;
 };
 
+export type HighlightedRouteStopState = "passed" | "next" | "future";
+
+export type HighlightedRouteStopFeatureProperties = {
+  stopName: string;
+  routeCode: string;
+  state: HighlightedRouteStopState;
+  hoverDetail: string;
+};
+
+export type StopSelectFeatureProperties = {
+  stopName: string;
+  hoverDetail: string;
+};
+
 export const STOPS_SOURCE_ID = "netdash-stops-src";
 export const STOPS_LAYER_ID = "netdash-stops-layer";
+export const HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID = "netdash-route-stops-src";
+export const HIGHLIGHTED_ROUTE_STOPS_LAYER_ID = "netdash-route-stops-layer";
+export const STOP_SELECT_SOURCE_ID = "netdash-stop-select-src";
+export const STOP_SELECT_LAYER_ID = "netdash-stop-select-layer";
 
 export const stopsWorld = stopsData as Stop[];
 

@@ -42,6 +42,7 @@ export type PlayerLeaderboardRow = {
   speed?: number | null;
   routeCode?: string | null;
   currentStopCode?: string | null;
+  nextStop?: string | null;
   stopsServed?: number | null;
   freedriveEnabled?: boolean | null;
   timeOnlineSeconds: number;

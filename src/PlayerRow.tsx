@@ -76,6 +76,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
         speedMph={speedSource}
         routeCode={player.routeCode ?? null}
         currentStopCode={player.currentStopCode ?? null}
+        nextStop={player.nextStop ?? null}
         serviceName={player.freedriveEnabled ? "Freedrive" : null}
       />
     </div>
