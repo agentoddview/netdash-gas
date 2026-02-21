@@ -60,6 +60,12 @@ const trimToNull = (value: string): string | null => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
+const parsePositiveInteger = (value: string): number | null => {
+  const parsed = Number(value.trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return Math.trunc(parsed);
+};
+
 const readRecentCaptures = (): RecentCapture[] => {
   if (typeof window === "undefined") return [];
   try {
@@ -166,8 +172,10 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
   const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>(() => readRecentCaptures());
   const [showRecent, setShowRecent] = useState(false);
   const [snapPreviewEnabled, setSnapPreviewEnabled] = useState(false);
+  const typedRobloxUserId = useMemo(() => parsePositiveInteger(robloxUserIdInput), [robloxUserIdInput]);
+  const activeRobloxUserId = selectedPlayerId ?? typedRobloxUserId;
 
-  const activeCaptureQuery = useActiveRoutePathCapture(selectedServerId || null, {
+  const activeCaptureQuery = useActiveRoutePathCapture(selectedServerId || null, activeRobloxUserId, {
     enabled: isVisible,
     pollMs: 10_000,
   });
@@ -362,7 +370,7 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
     setPanelError(null);
     const trimmedServerId = selectedServerId.trim();
     const trimmedRouteCode = routeCodeInput.trim();
-    const robloxUserId = Number(robloxUserIdInput.trim());
+    const robloxUserId = activeRobloxUserId;
     if (!trimmedServerId) {
       setPanelError("Server id is required.");
       return;
@@ -371,13 +379,13 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
       setPanelError("Route code is required.");
       return;
     }
-    if (!Number.isFinite(robloxUserId) || robloxUserId <= 0) {
+    if (robloxUserId === null) {
       setPanelError("Valid robloxUserId is required.");
       return;
     }
     const payload: RoutePathCaptureStartInput = {
       serverId: trimmedServerId,
-      robloxUserId: Math.trunc(robloxUserId),
+      robloxUserId,
       routeCode: trimmedRouteCode,
       vehicle: trimToNull(vehicleInput),
       note: trimToNull(noteInput),

@@ -153,7 +153,7 @@ const parseExportResponse = (value: unknown, fallbackText: string): RoutePathCap
 const requestJsonOrNull = async (
   path: string,
   init?: RequestInit,
-  options?: { allowNotFound?: boolean }
+  options?: { allowNotFound?: boolean; allowBadRequest?: boolean }
 ): Promise<unknown | null> => {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -167,6 +167,9 @@ const requestJsonOrNull = async (
     },
   });
   if (res.status === 404 && options?.allowNotFound) {
+    return null;
+  }
+  if (res.status === 400 && options?.allowBadRequest) {
     return null;
   }
   if (res.status === 304) {
@@ -233,8 +236,11 @@ export const startRoutePathCapture = async (
 ): Promise<RoutePathCaptureRecord> => {
   const payload = {
     serverId: input.serverId.trim(),
+    server_id: input.serverId.trim(),
     robloxUserId: Math.trunc(input.robloxUserId),
+    roblox_user_id: Math.trunc(input.robloxUserId),
     routeCode: input.routeCode.trim(),
+    route_code: input.routeCode.trim(),
     vehicle: trimToNull(input.vehicle),
     note: trimToNull(input.note),
   };
@@ -263,13 +269,28 @@ export const getRoutePathCapture = async (captureId: string): Promise<RoutePathC
 };
 
 export const getActiveRoutePathCapture = async (
-  serverId: string | null
+  serverId: string | null,
+  robloxUserId?: number | null
 ): Promise<RoutePathCaptureRecord | null> => {
   const trimmedServer = typeof serverId === "string" ? serverId.trim() : "";
-  const params = trimmedServer ? `?serverId=${encodeURIComponent(trimmedServer)}` : "";
-  const data = await requestJsonOrNull(`/admin/route-path-captures/active${params}`, undefined, {
-    allowNotFound: true,
-  });
+  if (!trimmedServer) return null;
+  const userId =
+    typeof robloxUserId === "number" && Number.isFinite(robloxUserId) && robloxUserId > 0
+      ? Math.trunc(robloxUserId)
+      : null;
+  const params = new URLSearchParams({ serverId: trimmedServer });
+  if (userId !== null) {
+    params.set("robloxUserId", String(userId));
+    params.set("roblox_user_id", String(userId));
+  }
+  const data = await requestJsonOrNull(
+    `/admin/route-path-captures/active?${params.toString()}`,
+    undefined,
+    {
+      allowNotFound: true,
+      allowBadRequest: true,
+    }
+  );
   if (data === null) return null;
   return parseCaptureResponse(data);
 };
