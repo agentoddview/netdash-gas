@@ -33,6 +33,7 @@ import {
   isStopUnknown,
   normalizeStopNameKey,
 } from "./routeStopOrdering";
+import { loadRoutePath } from "./routePaths";
 import { WORLD_BOUNDS } from "./worldBounds";
 
 export type LiveMapPlayer = {
@@ -109,6 +110,17 @@ type RouteRunFeatureCollection = GeoJSON.FeatureCollection<
   RouteRunFeatureProperties
 >;
 
+type RoutePathFeatureProperties = {
+  routeCode: string;
+  sourcePath: string;
+  pointCount: number;
+};
+
+type RoutePathFeatureCollection = GeoJSON.FeatureCollection<
+  GeoJSON.LineString,
+  RoutePathFeatureProperties
+>;
+
 type OverlayCoordSpace = "normalized" | "lnglat";
 
 type StopsBuildDepsSnapshot = {
@@ -149,6 +161,8 @@ const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
 const ROUTE_RUN_SOURCE_ID = "route-run-src";
 const ROUTE_RUN_LAYER_ID = "route-run-layer";
+const ROUTE_PATH_SOURCE_ID = "netdash-route-path-src";
+const ROUTE_PATH_LAYER_ID = "netdash-route-path-layer";
 const MAX_ROUTE_RUN_POINTS = 12_000;
 const MAX_ROUTE_RUN_SEGMENTS = 4000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
@@ -174,6 +188,11 @@ const isLikelyNormalizedCoord = (value: number) =>
   Number.isFinite(value) && value >= NORMALIZED_MIN && value <= NORMALIZED_MAX;
 
 const createEmptyRouteRunFeatureCollection = (): RouteRunFeatureCollection => ({
+  type: "FeatureCollection",
+  features: [],
+});
+
+const createEmptyRoutePathFeatureCollection = (): RoutePathFeatureCollection => ({
   type: "FeatureCollection",
   features: [],
 });
@@ -408,6 +427,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const routeRunFeatureCollectionRef = useRef<RouteRunFeatureCollection>(
     createEmptyRouteRunFeatureCollection()
   );
+  const routePathFeatureCollectionRef = useRef<RoutePathFeatureCollection>(
+    createEmptyRoutePathFeatureCollection()
+  );
   const stopsFeatureCollectionRef = useRef<
     GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
   >({
@@ -434,6 +456,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
   const lastStopsFailKeyRef = useRef<string | null>(null);
   const lastStopsLayerOrderLogKeyRef = useRef<string | null>(null);
+  const routePathLoadTokenRef = useRef(0);
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
@@ -707,6 +730,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     typeof selectedPlayer?.routeCode === "string" && selectedPlayer.routeCode.trim().length > 0
       ? selectedPlayer.routeCode.trim()
       : null;
+  const selectedPlayerVehicleValue =
+    selectedPlayer?.vehicle === null || selectedPlayer?.vehicle === undefined
+      ? null
+      : String(selectedPlayer.vehicle);
 
   const worldToMapSamples = useMemo<WorldToMapSample[]>(() => {
     const samples: WorldToMapSample[] = [];
@@ -1247,6 +1274,99 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [mapReady, mapRef]
   );
 
+  const ensureRoutePathSourceAndLayer = useCallback(
+    (map: MapLibreMap, label: string) => {
+      if (!map.getSource(ROUTE_PATH_SOURCE_ID)) {
+        if (import.meta.env.DEV) {
+          console.debug("[route-path] add source", {
+            label,
+            sourceId: ROUTE_PATH_SOURCE_ID,
+            featureCount: routePathFeatureCollectionRef.current.features.length,
+          });
+        }
+        map.addSource(ROUTE_PATH_SOURCE_ID, {
+          type: "geojson",
+          data: routePathFeatureCollectionRef.current,
+        });
+      }
+
+      if (!map.getLayer(ROUTE_PATH_LAYER_ID)) {
+        const beforeLayerId = map.getLayer(ROUTE_RUN_LAYER_ID)
+          ? ROUTE_RUN_LAYER_ID
+          : map.getLayer("players-dots")
+            ? "players-dots"
+            : undefined;
+        if (import.meta.env.DEV) {
+          console.debug("[route-path] add layer", {
+            label,
+            layerId: ROUTE_PATH_LAYER_ID,
+            beforeLayerId: beforeLayerId ?? null,
+          });
+        }
+        map.addLayer(
+          {
+            id: ROUTE_PATH_LAYER_ID,
+            type: "line",
+            source: ROUTE_PATH_SOURCE_ID,
+            layout: {
+              "line-cap": "round",
+              "line-join": "round",
+            },
+            paint: {
+              "line-color": "#2f7bff",
+              "line-opacity": 0.85,
+              "line-width": 4,
+            },
+          },
+          beforeLayerId
+        );
+      }
+
+      if (map.getLayer(ROUTE_PATH_LAYER_ID)) {
+        map.setPaintProperty(ROUTE_PATH_LAYER_ID, "line-color", "#2f7bff");
+        map.setPaintProperty(ROUTE_PATH_LAYER_ID, "line-opacity", 0.85);
+        map.setPaintProperty(ROUTE_PATH_LAYER_ID, "line-width", 4);
+        if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
+          map.moveLayer(ROUTE_PATH_LAYER_ID, ROUTE_RUN_LAYER_ID);
+        } else if (map.getLayer("players-dots")) {
+          map.moveLayer(ROUTE_PATH_LAYER_ID, "players-dots");
+        }
+      }
+    },
+    []
+  );
+
+  const writeRoutePathGeojson = useCallback(
+    (map: MapLibreMap, label: string, data: RoutePathFeatureCollection) => {
+      ensureRoutePathSourceAndLayer(map, `${label}:ensure`);
+      const sourceCandidate = map.getSource(ROUTE_PATH_SOURCE_ID);
+      if (!sourceCandidate) {
+        if (import.meta.env.DEV) {
+          console.warn("[route-path] source missing before setData", {
+            sourceId: ROUTE_PATH_SOURCE_ID,
+            label,
+          });
+        }
+        return false;
+      }
+      const maybeGeoJsonSource = sourceCandidate as Partial<GeoJSONSource> & {
+        setData?: unknown;
+      };
+      if (typeof maybeGeoJsonSource.setData !== "function") {
+        if (import.meta.env.DEV) {
+          console.warn("[route-path] source is not geojson", {
+            sourceId: ROUTE_PATH_SOURCE_ID,
+            label,
+          });
+        }
+        return false;
+      }
+      (maybeGeoJsonSource as GeoJSONSource).setData(data);
+      return true;
+    },
+    [ensureRoutePathSourceAndLayer]
+  );
+
   useEffect(() => {
     const empty = createEmptyRouteRunFeatureCollection();
     routeRunFeatureCollectionRef.current = empty;
@@ -1279,6 +1399,113 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     routeRunBuild.debug.liveDotTs,
     selectedUserId,
     serverId,
+  ]);
+
+  useEffect(() => {
+    const nextToken = routePathLoadTokenRef.current + 1;
+    routePathLoadTokenRef.current = nextToken;
+    const map = mapRef.current;
+
+    const clearRoutePath = (reason: string) => {
+      const empty = createEmptyRoutePathFeatureCollection();
+      routePathFeatureCollectionRef.current = empty;
+      if (map && mapReady) {
+        writeRoutePathGeojson(map, `clear:${reason}`, empty);
+      }
+      if (import.meta.env.DEV) {
+        console.debug("[route-path] cleared", {
+          reason,
+          selectedUserId,
+        });
+      }
+    };
+
+    if (selectedUserId === null || !selectedPlayer || !mapReady || !map) {
+      clearRoutePath("no-selected-player");
+      return;
+    }
+
+    const routeCode = selectedPlayerRouteCode ?? "";
+    const vehicleValue = selectedPlayerVehicleValue;
+
+    const invalidRouteLabel = routeCode.trim().toLowerCase() === "not in vehicle";
+    if (!isRoutedRouteCode(routeCode) || invalidRouteLabel) {
+      clearRoutePath("invalid-route-code");
+      return;
+    }
+    if (!isValidVehicle(vehicleValue)) {
+      clearRoutePath("invalid-vehicle");
+      return;
+    }
+    if (!extent) {
+      clearRoutePath("extent-unavailable");
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      const loadedFeature = await loadRoutePath(routeCode, {
+        extent,
+        linear: worldToMapLinear,
+      });
+      if (cancelled) return;
+      if (nextToken !== routePathLoadTokenRef.current) {
+        if (import.meta.env.DEV) {
+          console.debug("[route-path] blocked stale load", {
+            routeCode,
+            token: nextToken,
+            activeToken: routePathLoadTokenRef.current,
+          });
+        }
+        return;
+      }
+
+      const payload: RoutePathFeatureCollection = {
+        type: "FeatureCollection",
+        features: loadedFeature ? [loadedFeature] : [],
+      };
+      routePathFeatureCollectionRef.current = payload;
+      const activeMap = mapRef.current;
+      if (activeMap && mapReady) {
+        writeRoutePathGeojson(activeMap, `route:${routeCode}`, payload);
+      }
+
+      if (import.meta.env.DEV) {
+        if (!loadedFeature) {
+          console.debug("[route-path] no planned route loaded", {
+            routeCode,
+            selectedUserId,
+          });
+        } else {
+          const longitudes = loadedFeature.geometry.coordinates.map((coord) => coord[0]);
+          const latitudes = loadedFeature.geometry.coordinates.map((coord) => coord[1]);
+          console.debug("[route-path] loaded planned route", {
+            routeCode,
+            sourcePath: loadedFeature.properties.sourcePath,
+            pointCount: loadedFeature.geometry.coordinates.length,
+            bbox: {
+              minLng: Math.min(...longitudes),
+              maxLng: Math.max(...longitudes),
+              minLat: Math.min(...latitudes),
+              maxLat: Math.max(...latitudes),
+            },
+          });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    extent,
+    mapReady,
+    mapRef,
+    selectedPlayerRouteCode,
+    selectedPlayerVehicleValue,
+    selectedUserId,
+    worldToMapLinear,
+    writeRoutePathGeojson,
   ]);
 
   const getStopsPreferredBeforeLayerId = useCallback((map: MapLibreMap): string | null => {
@@ -2323,6 +2550,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     });
     mapRef.current = map;
     mapInstanceIdRef.current += 1;
+    routePathLoadTokenRef.current = 0;
+    routePathFeatureCollectionRef.current = createEmptyRoutePathFeatureCollection();
     stopsFeatureCollectionRef.current = {
       type: "FeatureCollection",
       features: [],
@@ -2493,6 +2722,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const handleTouchStart = () => registerInteraction();
     const handleStyleData = () => {
       if (!map.isStyleLoaded()) return;
+      ensureRoutePathSourceAndLayer(map, "styledata");
+      writeRoutePathGeojson(
+        map,
+        "styledata:route-path",
+        routePathFeatureCollectionRef.current
+      );
       ensureStopsSourceAndLayer(map, "styledata");
       writeStopsSourceData(
         map,
@@ -2598,6 +2833,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           },
         });
       }
+
+      ensureRoutePathSourceAndLayer(map, "style-ready");
+      writeRoutePathGeojson(
+        map,
+        "style-ready:route-path",
+        routePathFeatureCollectionRef.current
+      );
 
       map.addSource("players", {
         type: "geojson",
@@ -2775,6 +3017,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     mapRef,
     updateHoverState,
     updateStopHoverState,
+    ensureRoutePathSourceAndLayer,
+    writeRoutePathGeojson,
     ensureStopsSourceAndLayer,
     writeStopsSourceData,
     runStopsHealthCheck,
