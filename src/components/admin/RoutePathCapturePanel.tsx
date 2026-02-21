@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Map as MapLibreMap, GeoJSONSource } from "maplibre-gl";
 import {
   isRoutePathCaptureActive,
@@ -38,6 +38,14 @@ const ADMIN_MODE_STORAGE_KEY = "NETDASH_ADMIN_MODE";
 const RECENT_CAPTURES_STORAGE_KEY = "netdash.routePathCapture.recent";
 const CAPTURE_PREVIEW_SOURCE_ID = "netdash-admin-route-capture-preview-src";
 const CAPTURE_PREVIEW_LAYER_ID = "netdash-admin-route-capture-preview-layer";
+const IMPORTED_TRAIL_SOURCE_ID = "netdash-admin-imported-trail-src";
+const IMPORTED_TRAIL_LAYER_ID = "netdash-admin-imported-trail-layer";
+const ROUTE_RUN_LAYER_ID = "route-run-layer";
+
+type ImportedTrail = {
+  fileName: string;
+  coordinates: [number, number][];
+};
 
 const isLocalDevHost = (hostname: string): boolean =>
   hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
@@ -152,6 +160,112 @@ const pointsToLineCoordinates = (
     })
     .filter((value): value is [number, number] => value !== null);
 
+const isFiniteLngLat = (lng: number, lat: number): boolean =>
+  Number.isFinite(lng) &&
+  Number.isFinite(lat) &&
+  lng >= -180 &&
+  lng <= 180 &&
+  lat >= -90 &&
+  lat <= 90;
+
+const parseCoordinatesPair = (value: unknown): [number, number] | null => {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const lng = typeof value[0] === "number" ? value[0] : Number(value[0]);
+  const lat = typeof value[1] === "number" ? value[1] : Number(value[1]);
+  if (!isFiniteLngLat(lng, lat)) return null;
+  return [lng, lat];
+};
+
+const parsePointLike = (value: unknown): [number, number] | null => {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const lngRaw = row.lng ?? row.lon ?? row.longitude ?? row.mapLng ?? row.map_lng;
+  const latRaw = row.lat ?? row.latitude ?? row.mapLat ?? row.map_lat;
+  if (lngRaw !== undefined && latRaw !== undefined) {
+    const lng = typeof lngRaw === "number" ? lngRaw : Number(lngRaw);
+    const lat = typeof latRaw === "number" ? latRaw : Number(latRaw);
+    if (isFiniteLngLat(lng, lat)) return [lng, lat];
+  }
+  if (row.coordinates !== undefined) {
+    return parseCoordinatesPair(row.coordinates);
+  }
+  return null;
+};
+
+const dedupeSequential = (coordinates: [number, number][]): [number, number][] => {
+  if (coordinates.length <= 1) return coordinates;
+  const next: [number, number][] = [];
+  for (const coord of coordinates) {
+    const prev = next[next.length - 1];
+    if (!prev || prev[0] !== coord[0] || prev[1] !== coord[1]) {
+      next.push(coord);
+    }
+  }
+  return next;
+};
+
+const extractCoordinatesFromExportJson = (value: unknown): [number, number][] => {
+  const collectFromArray = (entries: unknown[]): [number, number][] =>
+    entries
+      .map((entry) => parsePointLike(entry) ?? parseCoordinatesPair(entry))
+      .filter((entry): entry is [number, number] => entry !== null);
+
+  const parseLineGeometry = (geometry: unknown): [number, number][] => {
+    if (!geometry || typeof geometry !== "object") return [];
+    const row = geometry as Record<string, unknown>;
+    const type = typeof row.type === "string" ? row.type : "";
+    if (type === "LineString" && Array.isArray(row.coordinates)) {
+      return collectFromArray(row.coordinates);
+    }
+    return [];
+  };
+
+  if (Array.isArray(value)) {
+    return dedupeSequential(collectFromArray(value));
+  }
+
+  if (!value || typeof value !== "object") {
+    return [];
+  }
+
+  const row = value as Record<string, unknown>;
+  const rootType = typeof row.type === "string" ? row.type : "";
+  if (rootType === "FeatureCollection" && Array.isArray(row.features)) {
+    const featureCoords: [number, number][] = [];
+    for (const feature of row.features) {
+      if (!feature || typeof feature !== "object") continue;
+      const featureRow = feature as Record<string, unknown>;
+      featureCoords.push(...parseLineGeometry(featureRow.geometry));
+    }
+    if (featureCoords.length > 0) {
+      return dedupeSequential(featureCoords);
+    }
+  }
+  if (rootType === "Feature") {
+    const coords = parseLineGeometry(row.geometry);
+    if (coords.length > 0) {
+      return dedupeSequential(coords);
+    }
+  }
+  if (rootType === "LineString" && Array.isArray(row.coordinates)) {
+    return dedupeSequential(collectFromArray(row.coordinates));
+  }
+
+  const captureLike = row.capture ?? row.data ?? row.result ?? row.path ?? row.routePath ?? row.route_path;
+  if (captureLike && typeof captureLike === "object") {
+    const nested = extractCoordinatesFromExportJson(captureLike);
+    if (nested.length > 0) return nested;
+  }
+
+  const points = row.points ?? row.pathPoints ?? row.path_points ?? row.track ?? row.trackPoints ?? row.coordinates;
+  if (Array.isArray(points)) {
+    const coords = dedupeSequential(collectFromArray(points));
+    if (coords.length > 0) return coords;
+  }
+
+  return [];
+};
+
 const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
   serverId,
   serverOptions,
@@ -172,6 +286,8 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
   const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>(() => readRecentCaptures());
   const [showRecent, setShowRecent] = useState(false);
   const [snapPreviewEnabled, setSnapPreviewEnabled] = useState(false);
+  const [importedTrail, setImportedTrail] = useState<ImportedTrail | null>(null);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const typedRobloxUserId = useMemo(() => parsePositiveInteger(robloxUserIdInput), [robloxUserIdInput]);
   const activeRobloxUserId = selectedPlayerId ?? typedRobloxUserId;
 
@@ -230,6 +346,8 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
   const currentCapture = captureQuery.data ?? activeCaptureQuery.data ?? null;
   const captureIsActive = isRoutePathCaptureActive(currentCapture);
   const pointCount = currentCapture?.pointCount ?? 0;
+  const importedTrailPointCount = importedTrail?.coordinates.length ?? 0;
+  const hasImportedTrail = importedTrailPointCount >= 2;
 
   const capturePreviewCoordinates = useMemo<[number, number][]>(() => {
     if (!captureQuery.data?.points?.length) return [];
@@ -240,6 +358,7 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
     isVisible &&
     snapPreviewEnabled &&
     captureIsActive &&
+    !hasImportedTrail &&
     capturePreviewCoordinates.length >= 2;
 
   useEffect(() => {
@@ -334,6 +453,114 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
   }, [capturePreviewCoordinates, mapRef, shouldRenderPreview]);
 
   useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const lineCollection: GeoJSON.FeatureCollection<GeoJSON.LineString> = {
+      type: "FeatureCollection",
+      features: hasImportedTrail && importedTrail
+        ? [
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: importedTrail.coordinates,
+              },
+              properties: {
+                fileName: importedTrail.fileName,
+              },
+            },
+          ]
+        : [],
+    };
+
+    const ensureImportedTrailLayer = () => {
+      if (!map.isStyleLoaded()) return;
+      if (!map.getSource(IMPORTED_TRAIL_SOURCE_ID)) {
+        map.addSource(IMPORTED_TRAIL_SOURCE_ID, {
+          type: "geojson",
+          lineMetrics: true,
+          data: lineCollection,
+        });
+      }
+      const source = map.getSource(IMPORTED_TRAIL_SOURCE_ID) as GeoJSONSource | undefined;
+      if (source) {
+        source.setData(lineCollection);
+      }
+      if (!map.getLayer(IMPORTED_TRAIL_LAYER_ID)) {
+        map.addLayer(
+          {
+            id: IMPORTED_TRAIL_LAYER_ID,
+            type: "line",
+            source: IMPORTED_TRAIL_SOURCE_ID,
+            layout: {
+              visibility: hasImportedTrail ? "visible" : "none",
+              "line-cap": "round",
+              "line-join": "round",
+            },
+            paint: {
+              "line-color": "#ef4444",
+              "line-opacity": 0.98,
+              "line-width": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                9,
+                3,
+                13,
+                5,
+                16,
+                7,
+              ],
+            },
+          },
+          map.getLayer("players-dots") ? "players-dots" : undefined
+        );
+      } else {
+        map.setLayoutProperty(
+          IMPORTED_TRAIL_LAYER_ID,
+          "visibility",
+          hasImportedTrail ? "visible" : "none"
+        );
+      }
+      if (map.getLayer(IMPORTED_TRAIL_LAYER_ID) && map.getLayer("players-dots")) {
+        map.moveLayer(IMPORTED_TRAIL_LAYER_ID, "players-dots");
+      }
+    };
+
+    ensureImportedTrailLayer();
+    map.on("styledata", ensureImportedTrailLayer);
+    return () => {
+      map.off("styledata", ensureImportedTrailLayer);
+    };
+  }, [hasImportedTrail, importedTrail, mapRef]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyTrailVisibility = () => {
+      if (!map.isStyleLoaded()) return;
+      if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
+        map.setLayoutProperty(ROUTE_RUN_LAYER_ID, "visibility", hasImportedTrail ? "none" : "visible");
+      }
+      if (map.getLayer(CAPTURE_PREVIEW_LAYER_ID)) {
+        map.setLayoutProperty(
+          CAPTURE_PREVIEW_LAYER_ID,
+          "visibility",
+          hasImportedTrail ? "none" : shouldRenderPreview ? "visible" : "none"
+        );
+      }
+    };
+
+    applyTrailVisibility();
+    map.on("styledata", applyTrailVisibility);
+    return () => {
+      map.off("styledata", applyTrailVisibility);
+    };
+  }, [hasImportedTrail, mapRef, shouldRenderPreview]);
+
+  useEffect(() => {
     return () => {
       const map = mapRef.current;
       if (!map) return;
@@ -342,6 +569,12 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
       }
       if (map.getSource(CAPTURE_PREVIEW_SOURCE_ID)) {
         map.removeSource(CAPTURE_PREVIEW_SOURCE_ID);
+      }
+      if (map.getLayer(IMPORTED_TRAIL_LAYER_ID)) {
+        map.removeLayer(IMPORTED_TRAIL_LAYER_ID);
+      }
+      if (map.getSource(IMPORTED_TRAIL_SOURCE_ID)) {
+        map.removeSource(IMPORTED_TRAIL_SOURCE_ID);
       }
     };
   }, [mapRef]);
@@ -458,6 +691,38 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
       setCopied(true);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to copy capture JSON.";
+      setPanelError(message);
+    }
+  };
+
+  const handleImportJsonClick = () => {
+    importFileInputRef.current?.click();
+  };
+
+  const clearImportedTrail = () => {
+    setImportedTrail(null);
+    setPanelError(null);
+  };
+
+  const handleImportFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const jsonText = await file.text();
+      const jsonValue = JSON.parse(jsonText) as unknown;
+      const coordinates = extractCoordinatesFromExportJson(jsonValue);
+      if (coordinates.length < 2) {
+        setPanelError("Imported JSON does not contain enough valid lng/lat points.");
+        return;
+      }
+      setImportedTrail({
+        fileName: file.name,
+        coordinates,
+      });
+      setPanelError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to import JSON trail file.";
       setPanelError(message);
     }
   };
@@ -594,6 +859,39 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
           {copied ? "Copied" : "Copy JSON"}
         </button>
       </div>
+
+      <div className="route-capture-panel__button-grid">
+        <input
+          ref={importFileInputRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={(event) => {
+            void handleImportFileChange(event);
+          }}
+          style={{ display: "none" }}
+        />
+        <button
+          type="button"
+          className="route-capture-panel__btn"
+          onClick={handleImportJsonClick}
+        >
+          Import JSON Trail
+        </button>
+        <button
+          type="button"
+          className="route-capture-panel__btn"
+          onClick={clearImportedTrail}
+          disabled={!hasImportedTrail}
+        >
+          Clear Imported Trail
+        </button>
+      </div>
+
+      {hasImportedTrail ? (
+        <p className="route-capture-panel__hint">
+          Imported trail active: {importedTrail?.fileName ?? "json"} ({importedTrailPointCount} points). Other map trails hidden.
+        </p>
+      ) : null}
 
       <label className="route-capture-panel__toggle">
         <input
