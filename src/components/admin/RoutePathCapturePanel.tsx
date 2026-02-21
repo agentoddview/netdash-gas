@@ -1,0 +1,635 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { Map as MapLibreMap, GeoJSONSource } from "maplibre-gl";
+import {
+  isRoutePathCaptureActive,
+  type RoutePathCaptureRecord,
+  type RoutePathCaptureStartInput,
+} from "../../api/routePathCapture";
+import {
+  useActiveRoutePathCapture,
+  useExportRoutePathCaptureMutation,
+  useRoutePathCapture,
+  useStartRoutePathCaptureMutation,
+  useStopRoutePathCaptureMutation,
+} from "../../hooks/useRoutePathCapture";
+import "./RoutePathCapturePanel.css";
+
+type ServerOption = {
+  serverId: string;
+  label: string;
+};
+
+type RecentCapture = {
+  id: string;
+  routeCode: string | null;
+  serverId: string | null;
+  at: string;
+};
+
+type RoutePathCapturePanelProps = {
+  serverId: string | null;
+  serverOptions: ServerOption[];
+  selectedPlayerId: number | null;
+  selectedPlayerLabel?: string | null;
+  mapRef: React.MutableRefObject<MapLibreMap | null>;
+};
+
+const ADMIN_MODE_STORAGE_KEY = "NETDASH_ADMIN_MODE";
+const RECENT_CAPTURES_STORAGE_KEY = "netdash.routePathCapture.recent";
+const CAPTURE_PREVIEW_SOURCE_ID = "netdash-admin-route-capture-preview-src";
+const CAPTURE_PREVIEW_LAYER_ID = "netdash-admin-route-capture-preview-layer";
+
+const isLocalDevHost = (hostname: string): boolean =>
+  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+
+const isAdminToolsEnabled = (): boolean => {
+  const envFlag = import.meta.env.VITE_ADMIN_TOOLS === "1";
+  if (envFlag) return true;
+  if (typeof window === "undefined") return false;
+  try {
+    const storageFlag = window.localStorage.getItem(ADMIN_MODE_STORAGE_KEY) === "1";
+    if (storageFlag) return true;
+  } catch {
+    // Ignore localStorage read errors.
+  }
+  return isLocalDevHost(window.location.hostname);
+};
+
+const trimToNull = (value: string): string | null => {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
+const readRecentCaptures = (): RecentCapture[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_CAPTURES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((entry) => {
+        if (!entry || typeof entry !== "object") return null;
+        const row = entry as Record<string, unknown>;
+        const id = typeof row.id === "string" ? row.id.trim() : "";
+        if (!id) return null;
+        return {
+          id,
+          routeCode: typeof row.routeCode === "string" ? row.routeCode : null,
+          serverId: typeof row.serverId === "string" ? row.serverId : null,
+          at: typeof row.at === "string" ? row.at : new Date().toISOString(),
+        } as RecentCapture;
+      })
+      .filter((entry): entry is RecentCapture => entry !== null)
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+};
+
+const writeRecentCaptures = (captures: RecentCapture[]) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RECENT_CAPTURES_STORAGE_KEY, JSON.stringify(captures.slice(0, 5)));
+  } catch {
+    // Ignore localStorage write errors.
+  }
+};
+
+const formatTimestampForFilename = (date = new Date()): string => {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mi = String(date.getMinutes()).padStart(2, "0");
+  const ss = String(date.getSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}_${hh}-${mi}-${ss}`;
+};
+
+const sanitizeForFilename = (value: string | null | undefined): string => {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  const normalized = trimmed.length > 0 ? trimmed : "unknown";
+  return normalized.replace(/[^a-zA-Z0-9_-]+/g, "-");
+};
+
+const copyText = async (text: string) => {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  document.body.removeChild(textarea);
+};
+
+const pointsToLineCoordinates = (
+  points: RoutePathCaptureRecord["points"]
+): [number, number][] =>
+  points
+    .map((point) => {
+      const lng = point.lng;
+      const lat = point.lat;
+      if (
+        typeof lng !== "number" ||
+        typeof lat !== "number" ||
+        !Number.isFinite(lng) ||
+        !Number.isFinite(lat)
+      ) {
+        return null;
+      }
+      return [lng, lat] as [number, number];
+    })
+    .filter((value): value is [number, number] => value !== null);
+
+const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
+  serverId,
+  serverOptions,
+  selectedPlayerId,
+  selectedPlayerLabel = null,
+  mapRef,
+}) => {
+  const [isVisible, setIsVisible] = useState<boolean>(() => isAdminToolsEnabled());
+  const [selectedServerId, setSelectedServerId] = useState<string>(serverId ?? "");
+  const [routeCodeInput, setRouteCodeInput] = useState("");
+  const [vehicleInput, setVehicleInput] = useState("");
+  const [noteInput, setNoteInput] = useState("");
+  const [robloxUserIdInput, setRobloxUserIdInput] = useState("");
+  const [activeCaptureId, setActiveCaptureId] = useState<string | null>(null);
+  const [latestExportJson, setLatestExportJson] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [recentCaptures, setRecentCaptures] = useState<RecentCapture[]>(() => readRecentCaptures());
+  const [showRecent, setShowRecent] = useState(false);
+  const [snapPreviewEnabled, setSnapPreviewEnabled] = useState(false);
+
+  const activeCaptureQuery = useActiveRoutePathCapture(selectedServerId || null, {
+    enabled: isVisible,
+    pollMs: 10_000,
+  });
+  const captureQuery = useRoutePathCapture(activeCaptureId, {
+    enabled: isVisible && activeCaptureId !== null,
+    pollMs: 2_000,
+  });
+
+  const startMutation = useStartRoutePathCaptureMutation();
+  const stopMutation = useStopRoutePathCaptureMutation();
+  const exportMutation = useExportRoutePathCaptureMutation();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const refresh = () => setIsVisible(isAdminToolsEnabled());
+    refresh();
+    window.addEventListener("storage", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (selectedServerId.trim().length === 0 && serverId) {
+      setSelectedServerId(serverId);
+      return;
+    }
+    if (!selectedServerId) return;
+    const inList = serverOptions.some((option) => option.serverId === selectedServerId);
+    if (!inList) {
+      setSelectedServerId(serverId ?? serverOptions[0]?.serverId ?? "");
+    }
+  }, [selectedServerId, serverId, serverOptions]);
+
+  useEffect(() => {
+    if (!activeCaptureId && activeCaptureQuery.data?.id) {
+      setActiveCaptureId(activeCaptureQuery.data.id);
+      if (!routeCodeInput && activeCaptureQuery.data.routeCode) {
+        setRouteCodeInput(activeCaptureQuery.data.routeCode);
+      }
+    }
+  }, [activeCaptureId, activeCaptureQuery.data?.id, activeCaptureQuery.data?.routeCode, routeCodeInput]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const currentCapture = captureQuery.data ?? activeCaptureQuery.data ?? null;
+  const captureIsActive = isRoutePathCaptureActive(currentCapture);
+  const pointCount = currentCapture?.pointCount ?? 0;
+
+  const capturePreviewCoordinates = useMemo<[number, number][]>(() => {
+    if (!captureQuery.data?.points?.length) return [];
+    return pointsToLineCoordinates(captureQuery.data.points);
+  }, [captureQuery.data?.points]);
+
+  const shouldRenderPreview =
+    isVisible &&
+    snapPreviewEnabled &&
+    captureIsActive &&
+    capturePreviewCoordinates.length >= 2;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const lineCollection: GeoJSON.FeatureCollection<GeoJSON.LineString> = {
+      type: "FeatureCollection",
+      features: shouldRenderPreview
+        ? [
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: capturePreviewCoordinates,
+              },
+              properties: {},
+            },
+          ]
+        : [],
+    };
+
+    const ensurePreviewLayer = () => {
+      if (!map.isStyleLoaded()) return;
+      if (!shouldRenderPreview) {
+        const existingSource = map.getSource(CAPTURE_PREVIEW_SOURCE_ID) as GeoJSONSource | undefined;
+        if (existingSource) {
+          existingSource.setData(lineCollection);
+        }
+        if (map.getLayer(CAPTURE_PREVIEW_LAYER_ID)) {
+          map.setLayoutProperty(CAPTURE_PREVIEW_LAYER_ID, "visibility", "none");
+        }
+        return;
+      }
+      if (!map.getSource(CAPTURE_PREVIEW_SOURCE_ID)) {
+        map.addSource(CAPTURE_PREVIEW_SOURCE_ID, {
+          type: "geojson",
+          lineMetrics: true,
+          data: lineCollection,
+        });
+      }
+      const source = map.getSource(CAPTURE_PREVIEW_SOURCE_ID) as GeoJSONSource | undefined;
+      if (source) {
+        source.setData(lineCollection);
+      }
+      if (!map.getLayer(CAPTURE_PREVIEW_LAYER_ID)) {
+        map.addLayer(
+          {
+            id: CAPTURE_PREVIEW_LAYER_ID,
+            type: "line",
+            source: CAPTURE_PREVIEW_SOURCE_ID,
+            layout: {
+              visibility: shouldRenderPreview ? "visible" : "none",
+              "line-cap": "round",
+              "line-join": "round",
+            },
+            paint: {
+              "line-color": "#22d3ee",
+              "line-opacity": 0.9,
+              "line-width": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                9,
+                2,
+                13,
+                3,
+                16,
+                5,
+              ],
+            },
+          },
+          map.getLayer("players-dots") ? "players-dots" : undefined
+        );
+      } else {
+        map.setLayoutProperty(
+          CAPTURE_PREVIEW_LAYER_ID,
+          "visibility",
+          shouldRenderPreview ? "visible" : "none"
+        );
+      }
+      if (map.getLayer(CAPTURE_PREVIEW_LAYER_ID) && map.getLayer("players-dots")) {
+        map.moveLayer(CAPTURE_PREVIEW_LAYER_ID, "players-dots");
+      }
+    };
+
+    ensurePreviewLayer();
+    map.on("styledata", ensurePreviewLayer);
+    return () => {
+      map.off("styledata", ensurePreviewLayer);
+    };
+  }, [capturePreviewCoordinates, mapRef, shouldRenderPreview]);
+
+  useEffect(() => {
+    return () => {
+      const map = mapRef.current;
+      if (!map) return;
+      if (map.getLayer(CAPTURE_PREVIEW_LAYER_ID)) {
+        map.removeLayer(CAPTURE_PREVIEW_LAYER_ID);
+      }
+      if (map.getSource(CAPTURE_PREVIEW_SOURCE_ID)) {
+        map.removeSource(CAPTURE_PREVIEW_SOURCE_ID);
+      }
+    };
+  }, [mapRef]);
+
+  const addRecentCapture = useCallback((capture: RoutePathCaptureRecord | null) => {
+    if (!capture) return;
+    const nextEntry: RecentCapture = {
+      id: capture.id,
+      routeCode: capture.routeCode,
+      serverId: capture.serverId,
+      at: new Date().toISOString(),
+    };
+    setRecentCaptures((previous) => {
+      const next = [nextEntry, ...previous.filter((entry) => entry.id !== nextEntry.id)].slice(0, 5);
+      writeRecentCaptures(next);
+      return next;
+    });
+  }, []);
+
+  const selectedPlayerHint =
+    selectedPlayerId !== null
+      ? `${selectedPlayerLabel && selectedPlayerLabel.trim().length > 0 ? selectedPlayerLabel : "Selected player"} (${selectedPlayerId})`
+      : null;
+
+  const startCapture = async () => {
+    setPanelError(null);
+    const trimmedServerId = selectedServerId.trim();
+    const trimmedRouteCode = routeCodeInput.trim();
+    const robloxUserId = Number(robloxUserIdInput.trim());
+    if (!trimmedServerId) {
+      setPanelError("Server id is required.");
+      return;
+    }
+    if (!trimmedRouteCode) {
+      setPanelError("Route code is required.");
+      return;
+    }
+    if (!Number.isFinite(robloxUserId) || robloxUserId <= 0) {
+      setPanelError("Valid robloxUserId is required.");
+      return;
+    }
+    const payload: RoutePathCaptureStartInput = {
+      serverId: trimmedServerId,
+      robloxUserId: Math.trunc(robloxUserId),
+      routeCode: trimmedRouteCode,
+      vehicle: trimToNull(vehicleInput),
+      note: trimToNull(noteInput),
+    };
+    try {
+      const started = await startMutation.mutateAsync(payload);
+      setActiveCaptureId(started.id);
+      setLatestExportJson(null);
+      addRecentCapture(started);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to start capture.";
+      setPanelError(message);
+    }
+  };
+
+  const stopCapture = async () => {
+    setPanelError(null);
+    const captureId = currentCapture?.id ?? activeCaptureId;
+    if (!captureId) {
+      setPanelError("No active capture id.");
+      return;
+    }
+    try {
+      const stopped = await stopMutation.mutateAsync(captureId);
+      if (stopped) {
+        addRecentCapture(stopped);
+        setActiveCaptureId(stopped.id);
+      }
+      captureQuery.refetch();
+      activeCaptureQuery.refetch();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to stop capture.";
+      setPanelError(message);
+    }
+  };
+
+  const fetchExportPayload = async () => {
+    setPanelError(null);
+    const captureId = currentCapture?.id ?? activeCaptureId;
+    if (!captureId) {
+      throw new Error("No capture id selected for export.");
+    }
+    const exported = await exportMutation.mutateAsync(captureId);
+    setLatestExportJson(exported.jsonText);
+    return exported;
+  };
+
+  const exportCaptureJson = async () => {
+    try {
+      const exported = await fetchExportPayload();
+      const routeCode = exported.routeCode ?? currentCapture?.routeCode ?? routeCodeInput.trim();
+      const filename = `route-path_${sanitizeForFilename(routeCode)}_${formatTimestampForFilename()}.json`;
+      const blob = new Blob([exported.jsonText], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to export capture JSON.";
+      setPanelError(message);
+    }
+  };
+
+  const copyCaptureJson = async () => {
+    try {
+      const payload = latestExportJson ?? (await fetchExportPayload()).jsonText;
+      await copyText(payload);
+      setCopied(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to copy capture JSON.";
+      setPanelError(message);
+    }
+  };
+
+  if (!isVisible) return null;
+
+  const statusBusy =
+    startMutation.isPending ||
+    stopMutation.isPending ||
+    exportMutation.isPending ||
+    captureQuery.isFetching ||
+    activeCaptureQuery.isFetching;
+  const captureIdDisplay = currentCapture?.id ?? activeCaptureId ?? "-";
+
+  return (
+    <section className="route-capture-panel" aria-label="Route Path Capture">
+      <div className="route-capture-panel__header">
+        <h4>Route Path Capture</h4>
+        <span className={captureIsActive ? "route-capture-panel__status route-capture-panel__status--active" : "route-capture-panel__status"}>
+          {captureIsActive ? "ACTIVE" : "IDLE"}
+        </span>
+      </div>
+
+      <p className="route-capture-panel__status-line">
+        Active capture: <strong>{captureIsActive ? "yes" : "no"}</strong> | ID: <strong>{captureIdDisplay}</strong> | Points: <strong>{pointCount}</strong>
+      </p>
+
+      <label className="route-capture-panel__label">
+        Server
+        <select
+          className="route-capture-panel__input"
+          value={selectedServerId}
+          onChange={(event) => setSelectedServerId(event.target.value)}
+        >
+          {serverOptions.map((option) => (
+            <option key={option.serverId} value={option.serverId}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="route-capture-panel__row">
+        <label className="route-capture-panel__label route-capture-panel__label--grow">
+          Route code
+          <input
+            className="route-capture-panel__input"
+            value={routeCodeInput}
+            onChange={(event) => setRouteCodeInput(event.target.value)}
+            placeholder="1040"
+          />
+        </label>
+        <label className="route-capture-panel__label route-capture-panel__label--grow">
+          Vehicle (optional)
+          <input
+            className="route-capture-panel__input"
+            value={vehicleInput}
+            onChange={(event) => setVehicleInput(event.target.value)}
+            placeholder="Bus 1000"
+          />
+        </label>
+      </div>
+
+      <label className="route-capture-panel__label">
+        Note (optional)
+        <input
+          className="route-capture-panel__input"
+          value={noteInput}
+          onChange={(event) => setNoteInput(event.target.value)}
+          placeholder="Peak service capture"
+        />
+      </label>
+
+      <label className="route-capture-panel__label">
+        robloxUserId
+        <div className="route-capture-panel__row">
+          <input
+            className="route-capture-panel__input route-capture-panel__label--grow"
+            value={robloxUserIdInput}
+            onChange={(event) => setRobloxUserIdInput(event.target.value)}
+            placeholder="123456789"
+          />
+          <button
+            type="button"
+            className="route-capture-panel__btn route-capture-panel__btn--ghost"
+            onClick={() => {
+              if (selectedPlayerId === null) return;
+              setRobloxUserIdInput(String(selectedPlayerId));
+            }}
+            disabled={selectedPlayerId === null}
+          >
+            Use selected player
+          </button>
+        </div>
+      </label>
+
+      {selectedPlayerHint ? (
+        <p className="route-capture-panel__hint">Selected: {selectedPlayerHint}</p>
+      ) : (
+        <p className="route-capture-panel__hint">No player selected. Enter robloxUserId manually.</p>
+      )}
+
+      <div className="route-capture-panel__button-grid">
+        <button
+          type="button"
+          className="route-capture-panel__btn route-capture-panel__btn--primary"
+          onClick={() => void startCapture()}
+          disabled={startMutation.isPending}
+        >
+          Start Capture
+        </button>
+        <button
+          type="button"
+          className="route-capture-panel__btn"
+          onClick={() => void stopCapture()}
+          disabled={!captureIdDisplay || captureIdDisplay === "-" || stopMutation.isPending}
+        >
+          Stop Capture
+        </button>
+        <button
+          type="button"
+          className="route-capture-panel__btn"
+          onClick={() => void exportCaptureJson()}
+          disabled={!captureIdDisplay || captureIdDisplay === "-" || exportMutation.isPending}
+        >
+          Export JSON
+        </button>
+        <button
+          type="button"
+          className="route-capture-panel__btn"
+          onClick={() => void copyCaptureJson()}
+          disabled={!captureIdDisplay || captureIdDisplay === "-" || exportMutation.isPending}
+        >
+          {copied ? "Copied" : "Copy JSON"}
+        </button>
+      </div>
+
+      <label className="route-capture-panel__toggle">
+        <input
+          type="checkbox"
+          checked={snapPreviewEnabled}
+          onChange={(event) => setSnapPreviewEnabled(event.target.checked)}
+        />
+        Snap preview line (active capture only)
+      </label>
+
+      <div className="route-capture-panel__recent">
+        <button
+          type="button"
+          className="route-capture-panel__btn route-capture-panel__btn--ghost"
+          onClick={() => setShowRecent((current) => !current)}
+        >
+          {showRecent ? "Hide recent captures" : "Show recent captures"}
+        </button>
+        {showRecent ? (
+          <div className="route-capture-panel__recent-list">
+            {recentCaptures.length === 0 ? <p className="route-capture-panel__hint">No recent captures.</p> : null}
+            {recentCaptures.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className="route-capture-panel__recent-item"
+                onClick={() => setActiveCaptureId(entry.id)}
+              >
+                <span>{entry.routeCode ? `Route ${entry.routeCode}` : "Route unknown"}</span>
+                <span>{entry.id}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {(panelError || captureQuery.error || activeCaptureQuery.error) ? (
+        <p className="route-capture-panel__error">
+          {panelError ?? captureQuery.error?.message ?? activeCaptureQuery.error?.message}
+        </p>
+      ) : null}
+      {statusBusy ? <p className="route-capture-panel__hint">Working...</p> : null}
+    </section>
+  );
+};
+
+export default RoutePathCapturePanel;

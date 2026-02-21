@@ -8,6 +8,7 @@ import LiveMapMaplibre, {
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, Settings } from "lucide-react";
 import { parseOrderedStops } from "./map/routeStopOrdering";
+import RoutePathCapturePanel from "./components/admin/RoutePathCapturePanel";
 
 export type LiveMapProps = {
   servers: Server[];
@@ -170,6 +171,20 @@ const LiveMap: React.FC<LiveMapProps> = ({
   const dotRadius = DOT_SIZE_MAP[dotSize];
   const formatId = formatServerId ?? defaultFormatServerId;
   const hasServers = servers.length > 0;
+  const adminServerOptions = useMemo(
+    () => servers.map((server) => ({ serverId: server.serverId, label: formatId(server.serverId) })),
+    [servers, formatId]
+  );
+  const selectedPlayerForAdmin = useMemo(
+    () =>
+      highlightedPlayerId === null
+        ? null
+        : currentServer?.players?.find((player) => player.userId === highlightedPlayerId) ?? null,
+    [currentServer?.players, highlightedPlayerId]
+  );
+  const selectedPlayerLabelForAdmin = selectedPlayerForAdmin
+    ? (selectedPlayerForAdmin.displayName || selectedPlayerForAdmin.username).trim()
+    : null;
 
   const handleSelectUserId = useCallback(
     (userId: number | null) => {
@@ -330,6 +345,13 @@ const LiveMap: React.FC<LiveMapProps> = ({
               </div>
             </div>
           )}
+          <RoutePathCapturePanel
+            serverId={currentServer?.serverId ?? null}
+            serverOptions={adminServerOptions}
+            selectedPlayerId={highlightedPlayerId}
+            selectedPlayerLabel={selectedPlayerLabelForAdmin}
+            mapRef={mapRef}
+          />
         </div>
       </div>
     </div>

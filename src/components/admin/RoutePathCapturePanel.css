@@ -1,0 +1,204 @@
+.route-capture-panel {
+  width: min(320px, 88vw);
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(2, 6, 23, 0.96));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #e5e7eb;
+  pointer-events: auto;
+}
+
+.theme-light .route-capture-panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(241, 245, 249, 0.96));
+  color: #0f172a;
+  border-color: rgba(100, 116, 139, 0.35);
+}
+
+.route-capture-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-capture-panel__header h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.route-capture-panel__status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.24);
+}
+
+.route-capture-panel__status--active {
+  background: rgba(34, 197, 94, 0.24);
+  color: #86efac;
+}
+
+.route-capture-panel__status-line {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.92);
+}
+
+.theme-light .route-capture-panel__status-line {
+  color: rgba(15, 23, 42, 0.82);
+}
+
+.route-capture-panel__row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.route-capture-panel__label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.92);
+}
+
+.theme-light .route-capture-panel__label {
+  color: rgba(51, 65, 85, 0.9);
+}
+
+.route-capture-panel__label--grow {
+  flex: 1;
+}
+
+.route-capture-panel__input {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(2, 6, 23, 0.85);
+  color: inherit;
+  font-size: 12px;
+  padding: 7px 8px;
+  outline: none;
+}
+
+.theme-light .route-capture-panel__input {
+  background: rgba(248, 250, 252, 0.95);
+}
+
+.route-capture-panel__input:focus {
+  border-color: rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.route-capture-panel__button-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.route-capture-panel__btn {
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.85);
+  color: inherit;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.theme-light .route-capture-panel__btn {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.route-capture-panel__btn:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.75);
+}
+
+.route-capture-panel__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.route-capture-panel__btn--primary {
+  background: rgba(14, 116, 144, 0.7);
+}
+
+.route-capture-panel__btn--ghost {
+  background: rgba(30, 41, 59, 0.55);
+}
+
+.route-capture-panel__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.95);
+}
+
+.theme-light .route-capture-panel__toggle {
+  color: rgba(51, 65, 85, 0.92);
+}
+
+.route-capture-panel__toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: #22d3ee;
+}
+
+.route-capture-panel__hint {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.95);
+}
+
+.theme-light .route-capture-panel__hint {
+  color: rgba(71, 85, 105, 0.9);
+}
+
+.route-capture-panel__recent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.route-capture-panel__recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.route-capture-panel__recent-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  color: inherit;
+  padding: 5px 8px;
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-light .route-capture-panel__recent-item {
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.route-capture-panel__error {
+  margin: 0;
+  font-size: 11px;
+  color: #fca5a5;
+}
