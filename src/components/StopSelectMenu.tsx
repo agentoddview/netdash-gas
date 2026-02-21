@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { StopBusInfo } from "../api/stops";
-import { useStopBuses } from "../hooks/useStopBuses";
+import { isValidVehicle } from "../api/routeRuns";
 import { useStopDetails } from "../hooks/useStopDetails";
 import { useStopLookup } from "../hooks/useStopLookup";
+import type { Player } from "../dashboard";
+import { stopsWorld } from "../map/stops";
+import {
+  getFallbackOrderedStopsForRoute,
+  isStopUnknown,
+  normalizeRouteCode,
+  normalizeStopNameKey,
+} from "../map/routeStopOrdering";
 import "./StopSelectMenu.css";
 
 export type StopSelectBusSelection = {
@@ -12,62 +19,79 @@ export type StopSelectBusSelection = {
 
 type StopSelectMenuProps = {
   serverId: string | null;
+  selectedKind: "player" | "stop" | null;
   selectedStopName: string | null;
-  onSelectStop: (stopName: string | null) => void;
+  players: Player[];
+  onSelectStop: (stopName: string | null, options?: { centerMap?: boolean }) => void;
   onSelectBus: (selection: StopSelectBusSelection) => void;
 };
 
-type RouteSummary = {
+type DistanceKind = "known" | "unknown";
+
+type MatchedBus = {
+  player: Player;
   routeCode: string;
   routeTitle: string | null;
+  stopsAway: number | null;
+  distanceKind: DistanceKind;
+  currentIndex: number | null;
+  targetIndex: number | null;
+  unknownReason: string | null;
 };
 
 type RouteBusSection = {
   routeCode: string;
   routeTitle: string | null;
-  upcoming: StopBusInfo[];
-  passed: StopBusInfo[];
+  upcoming: MatchedBus[];
+  passed: MatchedBus[];
+  unknownDistance: MatchedBus[];
 };
 
 const sortRouteCodes = (a: string, b: string) =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
-const compareUpcomingBuses = (a: StopBusInfo, b: StopBusInfo) => {
-  const aStopsAway = a.stopsAway;
-  const bStopsAway = b.stopsAway;
-  if (aStopsAway === null && bStopsAway === null) return a.username.localeCompare(b.username);
-  if (aStopsAway === null) return 1;
-  if (bStopsAway === null) return -1;
-  if (aStopsAway !== bStopsAway) return aStopsAway - bStopsAway;
-  return a.username.localeCompare(b.username);
+const compareUpcoming = (a: MatchedBus, b: MatchedBus) => {
+  if (a.stopsAway === null && b.stopsAway === null) return a.player.username.localeCompare(b.player.username);
+  if (a.stopsAway === null) return 1;
+  if (b.stopsAway === null) return -1;
+  if (a.stopsAway !== b.stopsAway) return a.stopsAway - b.stopsAway;
+  return a.player.username.localeCompare(b.player.username);
 };
 
-const comparePassedBuses = (a: StopBusInfo, b: StopBusInfo) => {
-  const aStopsAway = a.stopsAway;
-  const bStopsAway = b.stopsAway;
-  if (aStopsAway === null && bStopsAway === null) return a.username.localeCompare(b.username);
-  if (aStopsAway === null) return 1;
-  if (bStopsAway === null) return -1;
-  if (aStopsAway !== bStopsAway) return bStopsAway - aStopsAway;
-  return a.username.localeCompare(b.username);
+const comparePassed = (a: MatchedBus, b: MatchedBus) => {
+  if (a.stopsAway === null && b.stopsAway === null) return a.player.username.localeCompare(b.player.username);
+  if (a.stopsAway === null) return 1;
+  if (b.stopsAway === null) return -1;
+  if (a.stopsAway !== b.stopsAway) return b.stopsAway - a.stopsAway;
+  return a.player.username.localeCompare(b.player.username);
 };
 
-const formatStopsAway = (stopsAway: number | null) => {
-  if (stopsAway === null) return "Stops away unknown";
-  if (stopsAway < 0) return `(${stopsAway} stops)`;
-  return `${stopsAway} stops away`;
+const getPlayerCurrentStop = (player: Player): string => {
+  const directCurrentStop =
+    typeof player.currentStopCode === "string" ? player.currentStopCode.trim() : "";
+  if (directCurrentStop.length > 0) return directCurrentStop;
+  const fallback = (player as Player & { currentStop?: string | null }).currentStop;
+  return typeof fallback === "string" ? fallback.trim() : "";
 };
 
 const formatRouteLabel = (routeCode: string, routeTitle: string | null) => {
   if (routeTitle && routeTitle.trim().length > 0) {
-    return `Route ${routeCode} • ${routeTitle}`;
+    return `Route ${routeCode} - ${routeTitle}`;
   }
   return `Route ${routeCode}`;
 };
 
+const formatStopsAway = (bus: MatchedBus) => {
+  if (bus.distanceKind === "unknown" || bus.stopsAway === null) return "Unknown distance";
+  if (bus.stopsAway < 0) return `(${bus.stopsAway} stops)`;
+  return `${bus.stopsAway} stops away`;
+};
+
 const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
   serverId,
+  selectedKind,
   selectedStopName,
+  players,
   onSelectStop,
   onSelectBus,
 }) => {
@@ -81,10 +105,8 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
   }, [selectedStopName]);
 
   useEffect(() => {
-    const next = query.trim();
-    const timer = window.setTimeout(() => {
-      setDebouncedQuery(next);
-    }, 180);
+    const trimmed = query.trim();
+    const timer = window.setTimeout(() => setDebouncedQuery(trimmed), 180);
     return () => window.clearTimeout(timer);
   }, [query]);
 
@@ -96,78 +118,28 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
     };
   }, []);
 
-  const lookupQuery = useStopLookup(debouncedQuery);
-  const stopDetailsQuery = useStopDetails(selectedStopName);
-  const stopBusesQuery = useStopBuses(selectedStopName, serverId);
+  const lookupQuery = useStopLookup(debouncedQuery, selectedKind);
+  const stopDetailsQuery = useStopDetails(selectedKind === "stop" ? selectedStopName : null, selectedKind);
   const lookupResults = lookupQuery.data ?? [];
   const stopDetails = stopDetailsQuery.data;
-  const stopBuses = stopBusesQuery.data ?? [];
 
-  const routeSummaries = useMemo<RouteSummary[]>(() => {
-    const routeByCode = new Map<string, RouteSummary>();
-    const detailRoutes = stopDetails?.routes ?? [];
-    detailRoutes.forEach((route) => {
-      if (!route.routeCode) return;
-      routeByCode.set(route.routeCode, {
-        routeCode: route.routeCode,
-        routeTitle: route.routeTitle,
+  const stopMetadataByKey = useMemo(() => {
+    const next = new Map<string, { stopName: string; routeCodes: string[] }>();
+    stopsWorld.forEach((stop) => {
+      const key = normalizeStopNameKey(stop.name);
+      if (!key) return;
+      next.set(key, {
+        stopName: stop.name,
+        routeCodes: [...stop.routes].sort(sortRouteCodes),
       });
     });
-    stopBuses.forEach((bus) => {
-      const existing = routeByCode.get(bus.routeCode);
-      if (!existing) {
-        routeByCode.set(bus.routeCode, {
-          routeCode: bus.routeCode,
-          routeTitle: bus.routeTitle,
-        });
-        return;
-      }
-      if (!existing.routeTitle && bus.routeTitle) {
-        routeByCode.set(bus.routeCode, {
-          routeCode: bus.routeCode,
-          routeTitle: bus.routeTitle,
-        });
-      }
-    });
-    return Array.from(routeByCode.values()).sort((a, b) => sortRouteCodes(a.routeCode, b.routeCode));
-  }, [stopBuses, stopDetails?.routes]);
+    return next;
+  }, []);
 
-  const routeSections = useMemo<RouteBusSection[]>(() => {
-    const busesByRoute = new Map<string, StopBusInfo[]>();
-    stopBuses.forEach((bus) => {
-      const key = bus.routeCode.trim();
-      if (!key) return;
-      const current = busesByRoute.get(key) ?? [];
-      current.push(bus);
-      busesByRoute.set(key, current);
-    });
-
-    const sections = routeSummaries
-      .map((route) => {
-        const allBuses = [...(busesByRoute.get(route.routeCode) ?? [])];
-        if (allBuses.length === 0) return null;
-        const upcoming = allBuses
-          .filter((bus) => bus.stopsAway === null || bus.stopsAway >= 0)
-          .sort(compareUpcomingBuses);
-        const passed = allBuses
-          .filter((bus) => bus.stopsAway !== null && bus.stopsAway < 0)
-          .sort(comparePassedBuses);
-        return {
-          routeCode: route.routeCode,
-          routeTitle: route.routeTitle,
-          upcoming,
-          passed,
-        } satisfies RouteBusSection;
-      })
-      .filter((section): section is RouteBusSection => section !== null);
-
-    return sections;
-  }, [routeSummaries, stopBuses]);
-
-  const selectStop = (stopName: string) => {
+  const selectStop = (stopName: string, options?: { centerMap?: boolean }) => {
     const trimmed = stopName.trim();
     if (!trimmed) return;
-    onSelectStop(trimmed);
+    onSelectStop(trimmed, options);
     setQuery(trimmed);
     setShowResults(false);
   };
@@ -178,6 +150,187 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
     setShowResults(false);
   };
 
+  const selectedStopLabel = stopDetails?.stopName ?? selectedStopName ?? null;
+  const selectedStopKey = normalizeStopNameKey(selectedStopLabel);
+  const hasStopSelection = selectedStopKey.length > 0;
+  const selectedStopMetadata = selectedStopKey ? stopMetadataByKey.get(selectedStopKey) ?? null : null;
+  const detailRouteTitles = new Map(
+    (stopDetails?.routes ?? [])
+      .filter((route) => route.routeCode.trim().length > 0)
+      .map((route) => [route.routeCode.trim(), route.routeTitle ?? null] as const)
+  );
+  const stopRoutes = useMemo(() => {
+    const fromMetadata = selectedStopMetadata?.routeCodes ?? [];
+    const fromDetails = Array.from(detailRouteTitles.keys());
+    const routeSet = new Set(
+      [...fromMetadata, ...fromDetails]
+        .map((route) => normalizeRouteCode(route))
+        .filter((route): route is string => route !== null && route !== "0")
+    );
+    return Array.from(routeSet).sort(sortRouteCodes);
+  }, [detailRouteTitles, selectedStopMetadata?.routeCodes]);
+
+  const routeSections = useMemo<RouteBusSection[]>(() => {
+    if (!hasStopSelection) return [];
+    const sections: RouteBusSection[] = [];
+    const debugRouteCounts: Record<string, number> = {};
+    const debugFiltered: Array<{ player: string; routeCode: string; reason: string }> = [];
+
+    stopRoutes.forEach((routeCode) => {
+      const routeTitle = detailRouteTitles.get(routeCode) ?? null;
+      const routeStops = getFallbackOrderedStopsForRoute(routeCode);
+      const routeStopKeys = routeStops?.map((stopName) => normalizeStopNameKey(stopName)) ?? [];
+      const targetIndex = routeStopKeys.length > 0 ? routeStopKeys.indexOf(selectedStopKey) : -1;
+
+      const matchingRoutePlayers = players.filter((player) => {
+        const playerRouteCode = normalizeRouteCode(player.routeCode);
+        return playerRouteCode === routeCode;
+      });
+      debugRouteCounts[routeCode] = matchingRoutePlayers.length;
+
+      const activeRoutePlayers = matchingRoutePlayers.filter((player) => {
+        const vehicleValue =
+          player.vehicle === null || player.vehicle === undefined ? null : String(player.vehicle).trim();
+        const validVehicle = isValidVehicle(vehicleValue);
+        if (!validVehicle) {
+          if (import.meta.env.DEV) {
+            debugFiltered.push({
+              player: `${player.username} (${player.userId})`,
+              routeCode,
+              reason: "vehicle-invalid",
+            });
+          }
+          return false;
+        }
+
+        const statusValue = typeof player.status === "string" ? player.status.trim().toLowerCase() : "";
+        if (statusValue.length > 0 && statusValue !== "on-duty" && statusValue !== "on duty") {
+          if (import.meta.env.DEV) {
+            debugFiltered.push({
+              player: `${player.username} (${player.userId})`,
+              routeCode,
+              reason: `status-not-on-duty: ${player.status}`,
+            });
+          }
+          return false;
+        }
+        return true;
+      });
+
+      const buses: MatchedBus[] = activeRoutePlayers.map((player) => {
+        const currentStopRaw = getPlayerCurrentStop(player);
+        if (!routeStops || routeStops.length === 0) {
+          return {
+            player,
+            routeCode,
+            routeTitle,
+            stopsAway: null,
+            distanceKind: "unknown",
+            currentIndex: null,
+            targetIndex: null,
+            unknownReason: "route-stops-missing",
+          };
+        }
+        if (targetIndex < 0) {
+          return {
+            player,
+            routeCode,
+            routeTitle,
+            stopsAway: null,
+            distanceKind: "unknown",
+            currentIndex: null,
+            targetIndex: null,
+            unknownReason: "selected-stop-not-on-route",
+          };
+        }
+
+        if (isStopUnknown(currentStopRaw)) {
+          const currentIndex = -1;
+          return {
+            player,
+            routeCode,
+            routeTitle,
+            stopsAway: targetIndex - currentIndex,
+            distanceKind: "known",
+            currentIndex,
+            targetIndex,
+            unknownReason: null,
+          };
+        }
+
+        const currentStopIndex = routeStopKeys.indexOf(normalizeStopNameKey(currentStopRaw));
+        if (currentStopIndex < 0) {
+          if (import.meta.env.DEV) {
+            debugFiltered.push({
+              player: `${player.username} (${player.userId})`,
+              routeCode,
+              reason: `current-stop-missing-in-route: ${currentStopRaw}`,
+            });
+          }
+          return {
+            player,
+            routeCode,
+            routeTitle,
+            stopsAway: null,
+            distanceKind: "unknown",
+            currentIndex: null,
+            targetIndex,
+            unknownReason: "current-stop-not-on-route",
+          };
+        }
+
+        return {
+          player,
+          routeCode,
+          routeTitle,
+          stopsAway: targetIndex - currentStopIndex,
+          distanceKind: "known",
+          currentIndex: currentStopIndex,
+          targetIndex,
+          unknownReason: null,
+        };
+      });
+
+      if (buses.length === 0) return;
+      const upcoming = buses
+        .filter((bus) => bus.distanceKind === "known" && bus.stopsAway !== null && bus.stopsAway >= 0)
+        .sort(compareUpcoming);
+      const passed = buses
+        .filter((bus) => bus.distanceKind === "known" && bus.stopsAway !== null && bus.stopsAway < 0)
+        .sort(comparePassed);
+      const unknownDistance = buses
+        .filter((bus) => bus.distanceKind === "unknown")
+        .sort((a, b) => a.player.username.localeCompare(b.player.username));
+
+      sections.push({
+        routeCode,
+        routeTitle,
+        upcoming,
+        passed,
+        unknownDistance,
+      });
+    });
+
+    if (import.meta.env.DEV && hasStopSelection && sections.length === 0) {
+      console.debug("[stop-select] no route buses", {
+        selectedStopName: selectedStopLabel,
+        stopRoutes,
+        routeMatchedCounts: debugRouteCounts,
+        filteredOut: debugFiltered,
+        totalPlayersInServer: players.length,
+      });
+    }
+
+    return sections;
+  }, [
+    detailRouteTitles,
+    hasStopSelection,
+    players,
+    selectedStopKey,
+    selectedStopLabel,
+    stopRoutes,
+  ]);
+
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = query.trim();
@@ -185,11 +338,9 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
     const exactMatch = lookupResults.find(
       (entry) => entry.stopName.localeCompare(trimmed, undefined, { sensitivity: "accent" }) === 0
     );
-    selectStop(exactMatch?.stopName ?? trimmed);
+    selectStop(exactMatch?.stopName ?? trimmed, { centerMap: true });
   };
 
-  const selectedStopLabel = stopDetails?.stopName ?? selectedStopName ?? null;
-  const hasStopSelection = typeof selectedStopLabel === "string" && selectedStopLabel.trim().length > 0;
   const serverMissing = !serverId || serverId.trim().length === 0;
 
   return (
@@ -247,10 +398,6 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
         </div>
       ) : null}
 
-      {stopDetailsQuery.error ? (
-        <p className="muted small">Stop details unavailable right now.</p>
-      ) : null}
-
       {hasStopSelection ? (
         <article className="stop-select__details">
           <div className="stop-select__details-header">
@@ -258,11 +405,11 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
             <h4>{selectedStopLabel}</h4>
           </div>
 
-          {routeSummaries.length > 0 ? (
+          {stopRoutes.length > 0 ? (
             <div className="stop-select__routes">
-              {routeSummaries.map((route) => (
-                <span key={route.routeCode} className="pill">
-                  {formatRouteLabel(route.routeCode, route.routeTitle)}
+              {stopRoutes.map((routeCode) => (
+                <span key={routeCode} className="pill">
+                  {formatRouteLabel(routeCode, detailRouteTitles.get(routeCode) ?? null)}
                 </span>
               ))}
             </div>
@@ -273,13 +420,7 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
           {serverMissing ? (
             <p className="muted small">Select a server to load active buses for this stop.</p>
           ) : null}
-          {!serverMissing && stopBusesQuery.isLoading ? (
-            <p className="muted small">Loading buses...</p>
-          ) : null}
-          {!serverMissing && stopBusesQuery.error ? (
-            <p className="muted small">Unable to load buses for this stop.</p>
-          ) : null}
-          {!serverMissing && !stopBusesQuery.isLoading && !stopBusesQuery.error && routeSections.length === 0 ? (
+          {!serverMissing && routeSections.length === 0 ? (
             <p className="muted small">No active buses on routes servicing this stop.</p>
           ) : null}
 
@@ -295,22 +436,20 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
                     <div className="stop-select__bus-list">
                       {section.upcoming.map((bus) => (
                         <button
-                          key={`${section.routeCode}-${bus.userId}-${bus.serverId ?? "current"}`}
+                          key={`${section.routeCode}-${bus.player.userId}`}
                           type="button"
                           className="stop-select__bus-row"
                           onClick={() =>
                             onSelectBus({
-                              userId: bus.userId,
-                              serverId: bus.serverId ?? serverId ?? null,
+                              userId: bus.player.userId,
+                              serverId,
                             })
                           }
                         >
                           <span className="stop-select__bus-name">
-                            {bus.displayName ?? bus.username}
+                            {(bus.player.displayName || bus.player.username).trim()}
                           </span>
-                          <span className="stop-select__bus-away">
-                            {formatStopsAway(bus.stopsAway)}
-                          </span>
+                          <span className="stop-select__bus-away">{formatStopsAway(bus)}</span>
                         </button>
                       ))}
                     </div>
@@ -318,28 +457,53 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
                     <p className="muted small">No buses approaching this stop right now.</p>
                   )}
 
+                  {section.unknownDistance.length > 0 ? (
+                    <div className="stop-select__unknown">
+                      <p className="muted small">Unknown distance</p>
+                      <div className="stop-select__bus-list">
+                        {section.unknownDistance.map((bus) => (
+                          <button
+                            key={`${section.routeCode}-unknown-${bus.player.userId}`}
+                            type="button"
+                            className="stop-select__bus-row stop-select__bus-row--unknown"
+                            onClick={() =>
+                              onSelectBus({
+                                userId: bus.player.userId,
+                                serverId,
+                              })
+                            }
+                            title={bus.unknownReason ?? "Unknown distance"}
+                          >
+                            <span className="stop-select__bus-name">
+                              {(bus.player.displayName || bus.player.username).trim()}
+                            </span>
+                            <span className="stop-select__bus-away">{formatStopsAway(bus)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
                   {section.passed.length > 0 ? (
                     <details className="stop-select__passed">
                       <summary>Passed ({section.passed.length})</summary>
                       <div className="stop-select__bus-list">
                         {section.passed.map((bus) => (
                           <button
-                            key={`${section.routeCode}-passed-${bus.userId}-${bus.serverId ?? "current"}`}
+                            key={`${section.routeCode}-passed-${bus.player.userId}`}
                             type="button"
                             className="stop-select__bus-row stop-select__bus-row--passed"
                             onClick={() =>
                               onSelectBus({
-                                userId: bus.userId,
-                                serverId: bus.serverId ?? serverId ?? null,
+                                userId: bus.player.userId,
+                                serverId,
                               })
                             }
                           >
                             <span className="stop-select__bus-name">
-                              {bus.displayName ?? bus.username}
+                              {(bus.player.displayName || bus.player.username).trim()}
                             </span>
-                            <span className="stop-select__bus-away">
-                              {formatStopsAway(bus.stopsAway)}
-                            </span>
+                            <span className="stop-select__bus-away">{formatStopsAway(bus)}</span>
                           </button>
                         ))}
                       </div>
@@ -351,11 +515,10 @@ const StopSelectMenu: React.FC<StopSelectMenuProps> = ({
           ) : null}
         </article>
       ) : (
-        <p className="muted small">Search and select a stop to highlight it and view route buses.</p>
+        <p className="muted small">Select a stop to view route buses.</p>
       )}
     </section>
   );
 };
 
 export default StopSelectMenu;
-

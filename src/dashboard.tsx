@@ -69,6 +69,9 @@ export type GameState = {
 type SummaryResponse = Summary;
 type PlayersResponse = GameState;
 export type PlayerRow = Player & { serverId: string };
+type DashboardSelection =
+  | { kind: "player"; userId: number; serverId: string | null }
+  | { kind: "stop"; stopName: string };
 
 type ThumbnailItem = {
   targetId: number;
@@ -160,34 +163,55 @@ const DashboardPage: React.FC = () => {
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [panelMode, setPanelMode] = useState<PanelMode>("servers");
-  const [highlightedPlayerId, setHighlightedPlayerId] = useState<number | null>(null);
-  const [selectedStopName, setSelectedStopName] = useState<string | null>(null);
+  const [selected, setSelected] = useState<DashboardSelection | null>(null);
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
   const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
-  const [selectionSource, setSelectionSource] = useState<"map" | "list" | null>(null);
+  const [centerOnStopNonce, setCenterOnStopNonce] = useState(0);
+  const [selectionSource, setSelectionSource] = useState<"map" | "list" | "stop" | null>(null);
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
-  const applySelection = useCallback(
-    (source: "map" | "list", valueOrUpdater: number | null | ((prev: number | null) => number | null)) => {
+  const selectedPlayerId = selected?.kind === "player" ? selected.userId : null;
+  const selectedStopName = selected?.kind === "stop" ? selected.stopName : null;
+  const selectPlayer = useCallback(
+    (source: "map" | "list", userId: number | null, serverId: string | null) => {
       setSelectionSource(source);
-      setHighlightedPlayerId((prev) =>
-        typeof valueOrUpdater === "function"
-          ? (valueOrUpdater as (p: number | null) => number | null)(prev)
-          : valueOrUpdater
-      );
+      if (userId === null) {
+        setSelected(null);
+        return;
+      }
+      setSelected({ kind: "player", userId, serverId });
+    },
+    []
+  );
+  const selectStop = useCallback(
+    (stopName: string | null, options?: { centerMap?: boolean }) => {
+      setSelectionSource("stop");
+      const trimmed = typeof stopName === "string" ? stopName.trim() : "";
+      if (trimmed.length === 0) {
+        setSelected(null);
+        return;
+      }
+      setSelected({ kind: "stop", stopName: trimmed });
+      if (options?.centerMap) {
+        setCenterOnStopNonce((current) => current + 1);
+      }
     },
     []
   );
   const handleSelectPlayerFromMap = useCallback(
-    (valueOrUpdater: number | null | ((prev: number | null) => number | null)) =>
-      applySelection("map", valueOrUpdater),
-    [applySelection]
+    (valueOrUpdater: number | null | ((prev: number | null) => number | null)) => {
+      const nextUserId =
+        typeof valueOrUpdater === "function" ? valueOrUpdater(selectedPlayerId) : valueOrUpdater;
+      selectPlayer("map", nextUserId, selectedServerId);
+    },
+    [selectPlayer, selectedPlayerId, selectedServerId]
   );
   const handleSelectPlayerFromRow = useCallback(
-    (playerId: number) => applySelection("list", (current) => (current === playerId ? null : playerId)),
-    [applySelection]
+    (playerId: number, serverId: string) =>
+      selectPlayer("list", selectedPlayerId === playerId ? null : playerId, serverId),
+    [selectPlayer, selectedPlayerId]
   );
 
   if (!user) {
@@ -345,19 +369,33 @@ const DashboardPage: React.FC = () => {
   const handleSelectServer = useCallback((id: string) => setSelectedServerId(id), []);
 
   useEffect(() => {
-    if (!highlightedPlayerId) return;
-    const row = document.querySelector(`[data-userid="${highlightedPlayerId}"]`);
+    if (selectedPlayerId === null) return;
+    const row = document.querySelector(`[data-userid="${selectedPlayerId}"]`);
     if (row instanceof HTMLElement) {
       row.scrollIntoView({ block: "nearest" });
     }
-  }, [highlightedPlayerId]);
+  }, [selectedPlayerId]);
 
   const servers = playersState?.servers || [];
   const currentServerId = selectedServerId ?? servers[0]?.serverId ?? "";
+  const currentServerPlayers =
+    servers.find((server) => server.serverId === currentServerId)?.players ?? [];
   const selectedPlayerContext = (() => {
-    if (highlightedPlayerId === null) return null;
+    if (selected?.kind !== "player") return null;
+    const selectedPlayerServerId = selected.serverId;
+    if (selectedPlayerServerId) {
+      const preferredServer = servers.find((server) => server.serverId === selectedPlayerServerId);
+      const preferredPlayer = preferredServer?.players?.find((player) => player.userId === selected.userId) ?? null;
+      if (preferredServer && preferredPlayer) {
+        return {
+          player: preferredPlayer,
+          serverId: preferredServer.serverId,
+          serverLabel: shortenServerId(preferredServer.serverId),
+        };
+      }
+    }
     for (const server of servers) {
-      const match = (server.players || []).find((player) => player.userId === highlightedPlayerId);
+      const match = (server.players || []).find((player) => player.userId === selected.userId);
       if (match) {
         return {
           player: match,
@@ -391,12 +429,13 @@ const DashboardPage: React.FC = () => {
     if (currentServerId !== selectedPlayerContext.serverId) {
       setSelectedServerId(selectedPlayerContext.serverId);
     }
-    applySelection("list", selectedPlayerContext.player.userId);
+    selectPlayer("list", selectedPlayerContext.player.userId, selectedPlayerContext.serverId);
     setCenterOnPlayerNonce((current) => current + 1);
   };
 
   const handleClearSelectedPlayer = () => {
-    applySelection("list", null);
+    setSelectionSource("list");
+    setSelected(null);
   };
 
   const handleSelectBusFromStopMenu = useCallback(
@@ -405,11 +444,11 @@ const DashboardPage: React.FC = () => {
       if (nextServerId && nextServerId !== currentServerId) {
         setSelectedServerId(nextServerId);
       }
-      applySelection("list", selection.userId);
+      selectPlayer("list", selection.userId, nextServerId);
       setPanelMode("player");
       setCenterOnPlayerNonce((current) => current + 1);
     },
-    [applySelection, currentServerId]
+    [currentServerId, selectPlayer]
   );
 
   useEffect(() => {
@@ -524,10 +563,10 @@ const DashboardPage: React.FC = () => {
                               player={player}
                               avatarUrl={avatarUrl}
                               serverId={server.serverId}
-                              selected={highlightedPlayerId === player.userId}
+                              selected={selectedPlayerId === player.userId}
                               onSelect={() => {
                                 handleSelectServer(server.serverId);
-                                handleSelectPlayerFromRow(player.userId);
+                                handleSelectPlayerFromRow(player.userId, server.serverId);
                               }}
                             />
                           ))
@@ -556,7 +595,9 @@ const DashboardPage: React.FC = () => {
             <StopSelectMenu
               serverId={currentServerId || null}
               selectedStopName={selectedStopName}
-              onSelectStop={setSelectedStopName}
+              selectedKind={selected?.kind ?? null}
+              players={currentServerPlayers}
+              onSelectStop={selectStop}
               onSelectBus={handleSelectBusFromStopMenu}
             />
           )}
@@ -567,14 +608,20 @@ const DashboardPage: React.FC = () => {
         servers={servers}
         selectedServerId={currentServerId || null}
         onSelect={handleSelectServer}
-        highlightedPlayerId={highlightedPlayerId}
+        highlightedPlayerId={selectedPlayerId}
         selectedStopName={selectedStopName}
         activeRouteRunId={activeRouteRunId}
         onSelectPlayer={handleSelectPlayerFromMap}
+        onSelectStop={selectStop}
         followSelected={selectionSource === "list"}
         centerOnPlayerRequest={
           selectedPlayerContext?.player
             ? { userId: selectedPlayerContext.player.userId, nonce: centerOnPlayerNonce }
+            : null
+        }
+        centerOnStopRequest={
+          selectedStopName
+            ? { stopName: selectedStopName, nonce: centerOnStopNonce }
             : null
         }
         isFullscreen={isMapFullscreen}

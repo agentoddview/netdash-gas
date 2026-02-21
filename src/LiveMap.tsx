@@ -17,12 +17,14 @@ export type LiveMapProps = {
   activeRouteRunId?: string | null;
   onSelect: (id: string) => void;
   onSelectPlayer?: (value: number | null | ((prev: number | null) => number | null)) => void;
+  onSelectStop?: (stopName: string | null) => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onExitFullscreen?: () => void;
   formatServerId?: (id: string) => string;
   followSelected?: boolean;
   centerOnPlayerRequest?: { userId: number; nonce: number } | null;
+  centerOnStopRequest?: { stopName: string; nonce: number } | null;
   resizeKey?: number;
   hideToolbar?: boolean;
   controlsTopOffset?: number;
@@ -53,12 +55,14 @@ const LiveMap: React.FC<LiveMapProps> = ({
   selectedStopName = null,
   activeRouteRunId = null,
   onSelectPlayer,
+  onSelectStop,
   isFullscreen = false,
   onToggleFullscreen,
   onExitFullscreen,
   formatServerId,
   followSelected = false,
   centerOnPlayerRequest = null,
+  centerOnStopRequest = null,
   resizeKey,
   hideToolbar = false,
   controlsTopOffset = 0,
@@ -175,6 +179,14 @@ const LiveMap: React.FC<LiveMapProps> = ({
     [onSelectPlayer]
   );
 
+  const handleSelectStopName = useCallback(
+    (stopName: string | null) => {
+      if (!onSelectStop) return;
+      onSelectStop(stopName);
+    },
+    [onSelectStop]
+  );
+
   const handleResetView = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -245,8 +257,10 @@ const LiveMap: React.FC<LiveMapProps> = ({
           selectedStopName={selectedStopName}
           activeRouteRunId={activeRouteRunId}
           onSelectUserId={handleSelectUserId}
+          onSelectStopName={handleSelectStopName}
           followSelected={followSelected}
           centerOnUserRequest={centerOnPlayerRequest}
+          centerOnStopRequest={centerOnStopRequest}
           dotRadius={dotRadius}
           zoomToCursor={zoomToCursor}
           showStops={showStops}

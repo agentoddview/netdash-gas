@@ -187,6 +187,14 @@
   border-color: rgba(249, 115, 22, 0.65);
 }
 
+.stop-select__bus-row--unknown:hover {
+  border-color: rgba(96, 165, 250, 0.65);
+}
+
+.stop-select__unknown .muted.small {
+  margin: 0 0 6px;
+}
+
 .stop-select__bus-name {
   font-size: 13px;
   font-weight: 600;
@@ -208,4 +216,3 @@
 .stop-select__passed[open] summary {
   margin-bottom: 8px;
 }
-

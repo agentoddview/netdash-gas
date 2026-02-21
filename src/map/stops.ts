@@ -10,31 +10,19 @@ export type Stop = {
 };
 
 export type StopFeatureProperties = {
+  stopName: string;
   name: string;
   routes: string[];
   routesText: string;
-};
-
-export type HighlightedRouteStopState = "passed" | "next" | "future";
-
-export type HighlightedRouteStopFeatureProperties = {
-  stopName: string;
-  routeCode: string;
-  state: HighlightedRouteStopState;
-  hoverDetail: string;
-};
-
-export type StopSelectFeatureProperties = {
-  stopName: string;
-  hoverDetail: string;
+  isRouteStop?: boolean;
+  routeStopColor?: "green" | "orange" | "grey" | null;
+  routeCode?: string | null;
+  isSelectedStop?: boolean;
+  highlightSize?: number;
 };
 
 export const STOPS_SOURCE_ID = "netdash-stops-src";
 export const STOPS_LAYER_ID = "netdash-stops-layer";
-export const HIGHLIGHTED_ROUTE_STOPS_SOURCE_ID = "netdash-route-stops-src";
-export const HIGHLIGHTED_ROUTE_STOPS_LAYER_ID = "netdash-route-stops-layer";
-export const STOP_SELECT_SOURCE_ID = "netdash-stop-select-src";
-export const STOP_SELECT_LAYER_ID = "netdash-stop-select-layer";
 
 export const stopsWorld = stopsData as Stop[];
 
@@ -68,9 +56,15 @@ export const buildStopsGeoJson = (
         coordinates: lngLat,
       },
       properties: {
+        stopName: stop.name,
         name: stop.name,
         routes,
         routesText,
+        isRouteStop: false,
+        routeStopColor: null,
+        routeCode: null,
+        isSelectedStop: false,
+        highlightSize: 0,
       },
     });
   }
