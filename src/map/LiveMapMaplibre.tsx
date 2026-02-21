@@ -1372,7 +1372,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       data: GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
     ) => {
       if (!import.meta.env.DEV) return;
-      const sample = data.features.slice(0, 2).map((feature) => ({
+      const sample = data.features.slice(0, 3).map((feature) => ({
         name: feature.properties.name,
         coordinates: feature.geometry.coordinates,
       }));
@@ -1388,6 +1388,39 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
   const ensureStopsSourceAndLayer = useCallback(
     (map: MapLibreMap, label: string) => {
+      const stopsCircleRadiusExpression: ExpressionSpecification = [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        9,
+        [
+          "case",
+          ["boolean", ["get", "isSelectedStop"], false],
+          5,
+          ["boolean", ["get", "isRouteStop"], false],
+          3.75,
+          2.25,
+        ],
+        13,
+        [
+          "case",
+          ["boolean", ["get", "isSelectedStop"], false],
+          7,
+          ["boolean", ["get", "isRouteStop"], false],
+          5.75,
+          3.25,
+        ],
+        16,
+        [
+          "case",
+          ["boolean", ["get", "isSelectedStop"], false],
+          8.5,
+          ["boolean", ["get", "isRouteStop"], false],
+          7.25,
+          4,
+        ],
+      ];
+
       if (!map.getSource(STOPS_SOURCE_ID)) {
         if (import.meta.env.DEV) {
           console.debug("[stops] add source", {
@@ -1420,38 +1453,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             visibility: showStopsRef.current ? "visible" : "none",
           },
           paint: {
-            "circle-radius": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              9,
-              [
-                "case",
-                ["boolean", ["get", "isSelectedStop"], false],
-                5,
-                ["boolean", ["get", "isRouteStop"], false],
-                3.75,
-                2.25,
-              ],
-              13,
-              [
-                "case",
-                ["boolean", ["get", "isSelectedStop"], false],
-                7,
-                ["boolean", ["get", "isRouteStop"], false],
-                5.75,
-                3.25,
-              ],
-              16,
-              [
-                "case",
-                ["boolean", ["get", "isSelectedStop"], false],
-                8.5,
-                ["boolean", ["get", "isRouteStop"], false],
-                7.25,
-                4,
-              ],
-            ],
+            "circle-radius": stopsCircleRadiusExpression,
             "circle-color": [
               "case",
               ["boolean", ["get", "isSelectedStop"], false],
@@ -1490,6 +1492,27 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           "visibility",
           showStopsRef.current ? "visible" : "none"
         );
+        map.setPaintProperty(STOPS_LAYER_ID, "circle-radius", stopsCircleRadiusExpression);
+        map.setPaintProperty(STOPS_LAYER_ID, "circle-color", [
+          "case",
+          ["boolean", ["get", "isSelectedStop"], false],
+          stopSelectColor,
+          ["==", ["get", "routeStopColor"], "green"],
+          routeStopPassedColor,
+          ["==", ["get", "routeStopColor"], "orange"],
+          routeStopNextColor,
+          ["==", ["get", "routeStopColor"], "grey"],
+          routeStopFutureColor,
+          stopFillColor,
+        ]);
+        map.setPaintProperty(STOPS_LAYER_ID, "circle-stroke-color", [
+          "case",
+          ["boolean", ["get", "isSelectedStop"], false],
+          stopSelectStrokeColor,
+          ["boolean", ["get", "isRouteStop"], false],
+          routeStopStrokeColor,
+          stopStrokeColor,
+        ]);
         map.setPaintProperty(STOPS_LAYER_ID, "circle-opacity", 0.92);
         map.setPaintProperty(STOPS_LAYER_ID, "circle-stroke-width", 1.25);
         map.setFilter(STOPS_LAYER_ID, null);
