@@ -12,6 +12,7 @@ import {
   useStartRoutePathCaptureMutation,
   useStopRoutePathCaptureMutation,
 } from "../../hooks/useRoutePathCapture";
+import { mapXYToLngLat, type MapExtent } from "../../map/coords";
 import "./RoutePathCapturePanel.css";
 
 type ServerOption = {
@@ -168,6 +169,42 @@ const isFiniteLngLat = (lng: number, lat: number): boolean =>
   lat >= -90 &&
   lat <= 90;
 
+const isLikelyNormalizedMapCoord = (value: number): boolean =>
+  Number.isFinite(value) && value >= -0.25 && value <= 1.25;
+
+const deriveExtentFromMap = (map: MapLibreMap): MapExtent | null => {
+  const style = map.getStyle();
+  if (!style || !style.sources) return null;
+  const sourceCandidates = ["base-low", "base-mid", "base-hi-q0"];
+  for (const sourceId of sourceCandidates) {
+    const source = (style.sources as Record<string, unknown>)[sourceId];
+    if (!source || typeof source !== "object") continue;
+    const row = source as { type?: unknown; coordinates?: unknown };
+    if (row.type !== "image" || !Array.isArray(row.coordinates) || row.coordinates.length < 4) {
+      continue;
+    }
+    const corners = row.coordinates
+      .map((coord) => {
+        if (!Array.isArray(coord) || coord.length < 2) return null;
+        const lng = typeof coord[0] === "number" ? coord[0] : Number(coord[0]);
+        const lat = typeof coord[1] === "number" ? coord[1] : Number(coord[1]);
+        if (!isFiniteLngLat(lng, lat)) return null;
+        return [lng, lat] as [number, number];
+      })
+      .filter((coord): coord is [number, number] => coord !== null);
+    if (corners.length < 4) continue;
+    const lngs = corners.map((corner) => corner[0]);
+    const lats = corners.map((corner) => corner[1]);
+    return {
+      minLng: Math.min(...lngs),
+      maxLng: Math.max(...lngs),
+      minLat: Math.min(...lats),
+      maxLat: Math.max(...lats),
+    };
+  }
+  return null;
+};
+
 const parseCoordinatesPair = (value: unknown): [number, number] | null => {
   if (!Array.isArray(value) || value.length < 2) return null;
   const lng = typeof value[0] === "number" ? value[0] : Number(value[0]);
@@ -176,7 +213,7 @@ const parseCoordinatesPair = (value: unknown): [number, number] | null => {
   return [lng, lat];
 };
 
-const parsePointLike = (value: unknown): [number, number] | null => {
+const parsePointLike = (value: unknown, extent: MapExtent | null): [number, number] | null => {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const lngRaw = row.lng ?? row.lon ?? row.longitude ?? row.mapLng ?? row.map_lng;
@@ -185,6 +222,22 @@ const parsePointLike = (value: unknown): [number, number] | null => {
     const lng = typeof lngRaw === "number" ? lngRaw : Number(lngRaw);
     const lat = typeof latRaw === "number" ? latRaw : Number(latRaw);
     if (isFiniteLngLat(lng, lat)) return [lng, lat];
+    if (
+      extent &&
+      isLikelyNormalizedMapCoord(lng) &&
+      isLikelyNormalizedMapCoord(lat)
+    ) {
+      return mapXYToLngLat(lng, lat, extent);
+    }
+  }
+  const mapXRaw = row.mapX ?? row.map_x;
+  const mapYRaw = row.mapY ?? row.map_y;
+  if (extent && mapXRaw !== undefined && mapYRaw !== undefined) {
+    const mapX = typeof mapXRaw === "number" ? mapXRaw : Number(mapXRaw);
+    const mapY = typeof mapYRaw === "number" ? mapYRaw : Number(mapYRaw);
+    if (isLikelyNormalizedMapCoord(mapX) && isLikelyNormalizedMapCoord(mapY)) {
+      return mapXYToLngLat(mapX, mapY, extent);
+    }
   }
   if (row.coordinates !== undefined) {
     return parseCoordinatesPair(row.coordinates);
@@ -204,10 +257,13 @@ const dedupeSequential = (coordinates: [number, number][]): [number, number][] =
   return next;
 };
 
-const extractCoordinatesFromExportJson = (value: unknown): [number, number][] => {
+const extractCoordinatesFromExportJson = (
+  value: unknown,
+  extent: MapExtent | null
+): [number, number][] => {
   const collectFromArray = (entries: unknown[]): [number, number][] =>
     entries
-      .map((entry) => parsePointLike(entry) ?? parseCoordinatesPair(entry))
+      .map((entry) => parsePointLike(entry, extent) ?? parseCoordinatesPair(entry))
       .filter((entry): entry is [number, number] => entry !== null);
 
   const parseLineGeometry = (geometry: unknown): [number, number][] => {
@@ -253,7 +309,7 @@ const extractCoordinatesFromExportJson = (value: unknown): [number, number][] =>
 
   const captureLike = row.capture ?? row.data ?? row.result ?? row.path ?? row.routePath ?? row.route_path;
   if (captureLike && typeof captureLike === "object") {
-    const nested = extractCoordinatesFromExportJson(captureLike);
+    const nested = extractCoordinatesFromExportJson(captureLike, extent);
     if (nested.length > 0) return nested;
   }
 
@@ -711,9 +767,13 @@ const RoutePathCapturePanel: React.FC<RoutePathCapturePanelProps> = ({
     try {
       const jsonText = await file.text();
       const jsonValue = JSON.parse(jsonText) as unknown;
-      const coordinates = extractCoordinatesFromExportJson(jsonValue);
+      const map = mapRef.current;
+      const extent = map ? deriveExtentFromMap(map) : null;
+      const coordinates = extractCoordinatesFromExportJson(jsonValue, extent);
       if (coordinates.length < 2) {
-        setPanelError("Imported JSON does not contain enough valid lng/lat points.");
+        setPanelError(
+          "Imported JSON does not contain enough usable points (lng/lat or mapX/mapY)."
+        );
         return;
       }
       setImportedTrail({
