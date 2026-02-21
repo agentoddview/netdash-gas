@@ -433,6 +433,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const didLogWorldToLngLatSampleRef = useRef(false);
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
   const lastStopsFailKeyRef = useRef<string | null>(null);
+  const lastStopsLayerOrderLogKeyRef = useRef<string | null>(null);
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
@@ -1280,6 +1281,136 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     serverId,
   ]);
 
+  const getStopsPreferredBeforeLayerId = useCallback((map: MapLibreMap): string | null => {
+    if (map.getLayer("players-dots")) {
+      return "players-dots";
+    }
+    const layers = map.getStyle()?.layers ?? [];
+    const fallbackSymbol = layers.find(
+      (layer) => layer.id !== STOPS_LAYER_ID && layer.type === "symbol"
+    );
+    return fallbackSymbol?.id ?? null;
+  }, []);
+
+  const getStopsLayerOrderSnapshot = useCallback((map: MapLibreMap) => {
+    const layers = map.getStyle()?.layers ?? [];
+    const stopsLayerIndex = layers.findIndex((layer) => layer.id === STOPS_LAYER_ID);
+    const playersLayerIndex = layers.findIndex((layer) => layer.id === "players-dots");
+    const basemapMaxIndex = layers.reduce((maxIndex, layer, index) => {
+      const isBasemapLayer =
+        layer.id === "bg" ||
+        layer.id.startsWith("base-") ||
+        layer.type === "background" ||
+        layer.type === "raster";
+      return isBasemapLayer ? Math.max(maxIndex, index) : maxIndex;
+    }, -1);
+    const beforeLayerIds =
+      stopsLayerIndex >= 0
+        ? layers
+            .slice(Math.max(0, stopsLayerIndex - 5), stopsLayerIndex)
+            .map((layer) => `${layer.id}:${layer.type}`)
+        : [];
+    const afterLayerIds =
+      stopsLayerIndex >= 0
+        ? layers
+            .slice(stopsLayerIndex + 1, Math.min(layers.length, stopsLayerIndex + 6))
+            .map((layer) => `${layer.id}:${layer.type}`)
+        : [];
+    const isAboveBasemap = stopsLayerIndex >= 0 && stopsLayerIndex > basemapMaxIndex;
+    const isBelowPlayers =
+      stopsLayerIndex >= 0 &&
+      (playersLayerIndex < 0 || stopsLayerIndex < playersLayerIndex);
+
+    return {
+      stopsLayerIndex,
+      playersLayerIndex,
+      basemapMaxIndex,
+      layerCount: layers.length,
+      beforeLayerIds,
+      afterLayerIds,
+      isAboveBasemap,
+      isBelowPlayers,
+    };
+  }, []);
+
+  const logStopsLayerOrder = useCallback(
+    (map: MapLibreMap, label: string, options?: { force?: boolean; beforeLayerId?: string | null }) => {
+      if (!import.meta.env.DEV) return;
+      const snapshot = getStopsLayerOrderSnapshot(map);
+      const logKey = [
+        label,
+        snapshot.stopsLayerIndex,
+        snapshot.playersLayerIndex,
+        snapshot.basemapMaxIndex,
+        snapshot.layerCount,
+        snapshot.beforeLayerIds.join("|"),
+        snapshot.afterLayerIds.join("|"),
+        options?.beforeLayerId ?? "none",
+      ].join("|");
+      if (!options?.force && lastStopsLayerOrderLogKeyRef.current === logKey) {
+        return;
+      }
+      lastStopsLayerOrderLogKeyRef.current = logKey;
+      console.debug("[stops] layer-order", {
+        label,
+        beforeLayerId: options?.beforeLayerId ?? null,
+        ...snapshot,
+      });
+    },
+    [getStopsLayerOrderSnapshot]
+  );
+
+  const ensureStopsLayerOrder = useCallback(
+    (map: MapLibreMap, label: string) => {
+      if (!map.getLayer(STOPS_LAYER_ID)) return;
+      const beforeLayerId = getStopsPreferredBeforeLayerId(map);
+      const snapshot = getStopsLayerOrderSnapshot(map);
+      const expectedIndex =
+        beforeLayerId && snapshot.layerCount > 0
+          ? (() => {
+              const beforeIndex = (map.getStyle()?.layers ?? []).findIndex(
+                (layer) => layer.id === beforeLayerId
+              );
+              return beforeIndex > 0 ? beforeIndex - 1 : beforeIndex;
+            })()
+          : snapshot.layerCount - 1;
+      const shouldMove =
+        snapshot.stopsLayerIndex >= 0 &&
+        expectedIndex >= 0 &&
+        snapshot.stopsLayerIndex !== expectedIndex;
+      if (shouldMove) {
+        try {
+          if (beforeLayerId && map.getLayer(beforeLayerId)) {
+            map.moveLayer(STOPS_LAYER_ID, beforeLayerId);
+          } else {
+            map.moveLayer(STOPS_LAYER_ID);
+          }
+          if (import.meta.env.DEV) {
+            console.debug("[stops] move layer", {
+              label,
+              layerId: STOPS_LAYER_ID,
+              beforeLayerId,
+            });
+          }
+        } catch (error) {
+          if (import.meta.env.DEV) {
+            console.warn("[stops] moveLayer failed", {
+              label,
+              layerId: STOPS_LAYER_ID,
+              beforeLayerId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+      logStopsLayerOrder(map, `${label}:order`, {
+        force: shouldMove,
+        beforeLayerId,
+      });
+    },
+    [getStopsLayerOrderSnapshot, getStopsPreferredBeforeLayerId, logStopsLayerOrder]
+  );
+
   const runStopsHealthCheck = useCallback(
     (map: MapLibreMap, label: string) => {
       if (!import.meta.env.DEV) return;
@@ -1307,6 +1438,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const minzoom = layer?.minzoom ?? 0;
       const maxzoom = layer?.maxzoom ?? 24;
       const zoomInRange = zoom >= minzoom && zoom <= maxzoom;
+      const orderSnapshot = getStopsLayerOrderSnapshot(map);
       console.debug("[stops] health", {
         label,
         sourceExists: source !== undefined,
@@ -1324,7 +1456,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         renderedInViewport,
         renderedAtViewportCenter: centerHits,
         enabledSetting: showStopsRef.current,
+        stopsLayerIndex: orderSnapshot.stopsLayerIndex,
+        playersLayerIndex: orderSnapshot.playersLayerIndex,
+        basemapMaxIndex: orderSnapshot.basemapMaxIndex,
+        orderIsAboveBasemap: orderSnapshot.isAboveBasemap,
+        orderIsBelowPlayers: orderSnapshot.isBelowPlayers,
+        layersBefore: orderSnapshot.beforeLayerIds,
+        layersAfter: orderSnapshot.afterLayerIds,
       });
+      logStopsLayerOrder(map, `${label}:health`);
 
       if (!showStopsRef.current) {
         lastStopsFailKeyRef.current = null;
@@ -1339,6 +1479,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (!zoomInRange) failReasons.push("zoom-out-of-layer-range");
       if (filter && Array.isArray(filter) && filter.length > 0) failReasons.push("layer-filter-present");
       if (featureCount > 0 && renderedInViewport === 0) failReasons.push("no-rendered-features-in-viewport");
+      if (layer && !orderSnapshot.isAboveBasemap) failReasons.push("layer-order-under-basemap");
+      if (layer && !orderSnapshot.isBelowPlayers) failReasons.push("layer-order-not-below-players");
 
       if (failReasons.length > 0) {
         const failKey = `${failReasons.join("|")}|${featureCount}|${renderedInViewport}|${String(visibility)}`;
@@ -1357,13 +1499,18 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             payloadFeatureCount: featureCount,
             renderedInViewport,
             renderedAtViewportCenter: centerHits,
+            stopsLayerIndex: orderSnapshot.stopsLayerIndex,
+            playersLayerIndex: orderSnapshot.playersLayerIndex,
+            basemapMaxIndex: orderSnapshot.basemapMaxIndex,
+            layersBefore: orderSnapshot.beforeLayerIds,
+            layersAfter: orderSnapshot.afterLayerIds,
           });
         }
       } else {
         lastStopsFailKeyRef.current = null;
       }
     },
-    []
+    [getStopsLayerOrderSnapshot, logStopsLayerOrder]
   );
 
   const devLogStopsSourceWrite = useCallback(
@@ -1436,11 +1583,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }
 
       if (!map.getLayer(STOPS_LAYER_ID)) {
+        const beforeLayerId = getStopsPreferredBeforeLayerId(map);
         if (import.meta.env.DEV) {
           console.debug("[stops] add layer", {
             label,
             layerId: STOPS_LAYER_ID,
-            beforeId: "players-dots",
+            beforeId: beforeLayerId,
           });
         }
         const stopsLayerConfig: maplibregl.CircleLayerSpecification = {
@@ -1478,12 +1626,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             "circle-opacity": 0.92,
           },
         };
-        const beforeLayerId = map.getLayer("players-dots") ? "players-dots" : undefined;
         if (beforeLayerId) {
           map.addLayer(stopsLayerConfig, beforeLayerId);
         } else {
           map.addLayer(stopsLayerConfig);
         }
+        logStopsLayerOrder(map, `${label}:post-add`, {
+          force: true,
+          beforeLayerId,
+        });
       }
 
       if (map.getLayer(STOPS_LAYER_ID)) {
@@ -1516,9 +1667,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         map.setPaintProperty(STOPS_LAYER_ID, "circle-opacity", 0.92);
         map.setPaintProperty(STOPS_LAYER_ID, "circle-stroke-width", 1.25);
         map.setFilter(STOPS_LAYER_ID, null);
+        ensureStopsLayerOrder(map, label);
       }
     },
     [
+      ensureStopsLayerOrder,
+      getStopsPreferredBeforeLayerId,
+      logStopsLayerOrder,
       routeStopFutureColor,
       routeStopNextColor,
       routeStopPassedColor,
@@ -2182,6 +2337,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     stopsBuildDepsRef.current = null;
     didLogWorldToLngLatSampleRef.current = false;
     lastPlayerPathLogKeyRef.current = null;
+    lastStopsLayerOrderLogKeyRef.current = null;
 
     map.touchZoomRotate.disableRotation();
     map.dragRotate.disable();
