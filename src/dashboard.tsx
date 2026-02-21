@@ -213,6 +213,15 @@ const DashboardPage: React.FC = () => {
       selectPlayer("list", selectedPlayerId === playerId ? null : playerId, serverId),
     [selectPlayer, selectedPlayerId]
   );
+  const handleSelectStopFromMap = useCallback(
+    (stopName: string | null) => {
+      selectStop(stopName);
+      if (typeof stopName === "string" && stopName.trim().length > 0) {
+        setPanelMode("stops");
+      }
+    },
+    [selectStop]
+  );
 
   if (!user) {
     return (
@@ -612,7 +621,7 @@ const DashboardPage: React.FC = () => {
         selectedStopName={selectedStopName}
         activeRouteRunId={activeRouteRunId}
         onSelectPlayer={handleSelectPlayerFromMap}
-        onSelectStop={selectStop}
+        onSelectStop={handleSelectStopFromMap}
         followSelected={selectionSource === "list"}
         centerOnPlayerRequest={
           selectedPlayerContext?.player

@@ -432,6 +432,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const stopsBuildDepsRef = useRef<StopsBuildDepsSnapshot | null>(null);
   const didLogWorldToLngLatSampleRef = useRef(false);
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
+  const lastStopsFailKeyRef = useRef<string | null>(null);
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
@@ -1288,17 +1289,79 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         ? map.getLayoutProperty(STOPS_LAYER_ID, "visibility")
         : "missing";
       const featureCount = lastStopsGeoJsonRef.current.features.length;
+      const radius = layer ? map.getPaintProperty(STOPS_LAYER_ID, "circle-radius") : null;
+      const opacity = layer ? map.getPaintProperty(STOPS_LAYER_ID, "circle-opacity") : null;
+      const color = layer ? map.getPaintProperty(STOPS_LAYER_ID, "circle-color") : null;
+      const filter = layer ? map.getFilter(STOPS_LAYER_ID) : null;
+      const renderedInViewport = layer
+        ? map.queryRenderedFeatures(undefined, { layers: [STOPS_LAYER_ID] }).length
+        : 0;
+      const centerPoint = new maplibregl.Point(
+        map.getContainer().clientWidth / 2,
+        map.getContainer().clientHeight / 2
+      );
+      const centerHits = layer
+        ? map.queryRenderedFeatures(centerPoint, { layers: [STOPS_LAYER_ID] }).length
+        : 0;
+      const zoom = map.getZoom();
+      const minzoom = layer?.minzoom ?? 0;
+      const maxzoom = layer?.maxzoom ?? 24;
+      const zoomInRange = zoom >= minzoom && zoom <= maxzoom;
       console.debug("[stops] health", {
         label,
         sourceExists: source !== undefined,
         layerExists: layer !== undefined,
         visibility,
-        zoom: map.getZoom(),
-        minzoom: layer?.minzoom ?? null,
-        maxzoom: layer?.maxzoom ?? null,
+        zoom,
+        minzoom,
+        maxzoom,
+        zoomInRange,
+        filter,
+        circleRadius: radius,
+        circleOpacity: opacity,
+        circleColor: color,
         payloadFeatureCount: featureCount,
+        renderedInViewport,
+        renderedAtViewportCenter: centerHits,
         enabledSetting: showStopsRef.current,
       });
+
+      if (!showStopsRef.current) {
+        lastStopsFailKeyRef.current = null;
+        return;
+      }
+
+      const failReasons: string[] = [];
+      if (!source) failReasons.push("source-missing");
+      if (!layer) failReasons.push("layer-missing");
+      if (visibility !== "visible") failReasons.push(`visibility-${String(visibility)}`);
+      if (featureCount === 0) failReasons.push("payload-empty");
+      if (!zoomInRange) failReasons.push("zoom-out-of-layer-range");
+      if (filter && Array.isArray(filter) && filter.length > 0) failReasons.push("layer-filter-present");
+      if (featureCount > 0 && renderedInViewport === 0) failReasons.push("no-rendered-features-in-viewport");
+
+      if (failReasons.length > 0) {
+        const failKey = `${failReasons.join("|")}|${featureCount}|${renderedInViewport}|${String(visibility)}`;
+        if (lastStopsFailKeyRef.current !== failKey) {
+          lastStopsFailKeyRef.current = failKey;
+          console.error("[stops] FAIL enabled-but-not-rendering", {
+            label,
+            reasons: failReasons,
+            sourceExists: source !== undefined,
+            layerExists: layer !== undefined,
+            visibility,
+            zoom,
+            minzoom,
+            maxzoom,
+            filter,
+            payloadFeatureCount: featureCount,
+            renderedInViewport,
+            renderedAtViewportCenter: centerHits,
+          });
+        }
+      } else {
+        lastStopsFailKeyRef.current = null;
+      }
     },
     []
   );
@@ -1347,81 +1410,84 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             beforeId: "players-dots",
           });
         }
-        map.addLayer(
-          {
-            id: STOPS_LAYER_ID,
-            type: "circle",
-            source: STOPS_SOURCE_ID,
-            minzoom: 0,
-            maxzoom: 24,
-            layout: {
-              visibility: showStopsRef.current ? "visible" : "none",
-            },
-            paint: {
-              "circle-radius": [
-                "case",
-                ["boolean", ["get", "isSelectedStop"], false],
-                [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  9,
-                  5,
-                  13,
-                  7,
-                  16,
-                  8.5,
-                ],
-                ["boolean", ["get", "isRouteStop"], false],
-                [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  9,
-                  3.75,
-                  13,
-                  5.75,
-                  16,
-                  7.25,
-                ],
-                [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  9,
-                  2.25,
-                  13,
-                  3.25,
-                  16,
-                  4,
-                ],
-              ],
-              "circle-color": [
-                "case",
-                ["boolean", ["get", "isSelectedStop"], false],
-                stopSelectColor,
-                ["==", ["get", "routeStopColor"], "green"],
-                routeStopPassedColor,
-                ["==", ["get", "routeStopColor"], "orange"],
-                routeStopNextColor,
-                ["==", ["get", "routeStopColor"], "grey"],
-                routeStopFutureColor,
-                stopFillColor,
-              ],
-              "circle-stroke-color": [
-                "case",
-                ["boolean", ["get", "isSelectedStop"], false],
-                stopSelectStrokeColor,
-                ["boolean", ["get", "isRouteStop"], false],
-                routeStopStrokeColor,
-                stopStrokeColor,
-              ],
-              "circle-stroke-width": 1.25,
-              "circle-opacity": 0.92,
-            },
+        const stopsLayerConfig: maplibregl.CircleLayerSpecification = {
+          id: STOPS_LAYER_ID,
+          type: "circle",
+          source: STOPS_SOURCE_ID,
+          minzoom: 0,
+          maxzoom: 24,
+          layout: {
+            visibility: showStopsRef.current ? "visible" : "none",
           },
-          "players-dots"
-        );
+          paint: {
+            "circle-radius": [
+              "case",
+              ["boolean", ["get", "isSelectedStop"], false],
+              [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                9,
+                5,
+                13,
+                7,
+                16,
+                8.5,
+              ],
+              ["boolean", ["get", "isRouteStop"], false],
+              [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                9,
+                3.75,
+                13,
+                5.75,
+                16,
+                7.25,
+              ],
+              [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                9,
+                2.25,
+                13,
+                3.25,
+                16,
+                4,
+              ],
+            ],
+            "circle-color": [
+              "case",
+              ["boolean", ["get", "isSelectedStop"], false],
+              stopSelectColor,
+              ["==", ["get", "routeStopColor"], "green"],
+              routeStopPassedColor,
+              ["==", ["get", "routeStopColor"], "orange"],
+              routeStopNextColor,
+              ["==", ["get", "routeStopColor"], "grey"],
+              routeStopFutureColor,
+              stopFillColor,
+            ],
+            "circle-stroke-color": [
+              "case",
+              ["boolean", ["get", "isSelectedStop"], false],
+              stopSelectStrokeColor,
+              ["boolean", ["get", "isRouteStop"], false],
+              routeStopStrokeColor,
+              stopStrokeColor,
+            ],
+            "circle-stroke-width": 1.25,
+            "circle-opacity": 0.92,
+          },
+        };
+        const beforeLayerId = map.getLayer("players-dots") ? "players-dots" : undefined;
+        if (beforeLayerId) {
+          map.addLayer(stopsLayerConfig, beforeLayerId);
+        } else {
+          map.addLayer(stopsLayerConfig);
+        }
       }
 
       if (map.getLayer(STOPS_LAYER_ID)) {
@@ -1486,6 +1552,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         const [lng, lat] = feature.geometry.coordinates;
         return Number.isFinite(lng) && Number.isFinite(lat);
       });
+      const rangeFeatures = finiteFeatures.filter((feature) => {
+        const [lng, lat] = feature.geometry.coordinates;
+        return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
+      });
       if (import.meta.env.DEV && data.features.length === 0) {
         console.warn("[stops] setData payload has zero features", {
           label,
@@ -1500,12 +1570,20 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           finite: finiteFeatures.length,
         });
       }
+      if (import.meta.env.DEV && rangeFeatures.length !== finiteFeatures.length) {
+        console.warn("[stops] dropped out-of-range lng/lat before setData", {
+          label,
+          stackTag,
+          finite: finiteFeatures.length,
+          inRange: rangeFeatures.length,
+        });
+      }
       const payload: GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties> =
-        finiteFeatures.length === data.features.length
+        rangeFeatures.length === data.features.length
           ? data
           : {
               type: "FeatureCollection",
-              features: finiteFeatures,
+              features: rangeFeatures,
             };
       devLogStopsSourceWrite(`${label}:${stackTag}`, payload);
       (maybeGeoJsonSource as GeoJSONSource).setData(payload);
@@ -1597,6 +1675,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         firstCoordinates: built.features.slice(0, 2).map((feature) => feature.geometry.coordinates),
         timestamp: new Date().toISOString(),
       });
+      if (built.features.length === 0) {
+        console.error("[stops] build produced zero features", {
+          sourceDataset: "src/assets/stops.json",
+          datasetCount: stopsWorld.length,
+          reason: "all-stops-dropped-or-empty-dataset",
+        });
+      }
     }
 
     const hasOutOfRangeFeature = built.features.some((feature) => {
@@ -1907,12 +1992,25 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   ]);
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
     if (!showStops) return;
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    ensureStopsSourceAndLayer(map, "enabled");
+    writeStopsSourceData(
+      map,
+      "enabled:refresh",
+      `mapInstance:${mapInstanceIdRef.current}`,
+      stopsFeatureCollectionRef.current
+    );
     runStopsHealthCheck(map, "enabled");
-  }, [mapReady, mapRef, runStopsHealthCheck, showStops]);
+  }, [
+    mapReady,
+    mapRef,
+    runStopsHealthCheck,
+    showStops,
+    ensureStopsSourceAndLayer,
+    writeStopsSourceData,
+  ]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -2220,6 +2318,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }
     };
     const handleTouchStart = () => registerInteraction();
+    const handleStyleData = () => {
+      if (!map.isStyleLoaded()) return;
+      ensureStopsSourceAndLayer(map, "styledata");
+      writeStopsSourceData(
+        map,
+        "styledata:refresh",
+        `mapInstance:${mapInstanceIdRef.current}`,
+        stopsFeatureCollectionRef.current
+      );
+      runStopsHealthCheck(map, "styledata");
+    };
     const initMapContent = () => {
       const bounds: maplibregl.LngLatBoundsLike = [
         [extent.minLng, extent.minLat],
@@ -2439,6 +2548,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     } else {
       map.once("load", initMapContent);
     }
+    map.on("styledata", handleStyleData);
 
     return () => {
       resizeObserver.disconnect();
@@ -2480,6 +2590,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       map.off("rotatestart", registerInteraction);
       map.off("pitchstart", registerInteraction);
       map.off("load", initMapContent);
+      map.off("styledata", handleStyleData);
       map.remove();
       mapRef.current = null;
       setMapReady(false);
