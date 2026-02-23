@@ -119,6 +119,9 @@ type RouteGuidanceFeatureProperties = {
   routeCode: string;
   sourcePath: string;
   pointCount: number;
+  segment: "remaining" | "traveled";
+  clearing: boolean;
+  progress: number;
 };
 
 type RouteGuidanceFeatureCollection = GeoJSON.FeatureCollection<
@@ -168,6 +171,7 @@ const ROUTE_RUN_SOURCE_ID = "route-run-src";
 const ROUTE_RUN_LAYER_ID = "route-run-layer";
 const ROUTE_GUIDANCE_SOURCE_ID = "route-guidance-src";
 const ROUTE_GUIDANCE_LAYER_ID = "route-guidance-line";
+const ROUTE_GUIDANCE_TRAVELED_LAYER_ID = "route-guidance-line-traveled";
 const MAX_ROUTE_RUN_POINTS = 12_000;
 const MAX_ROUTE_RUN_SEGMENTS = 4000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
@@ -177,8 +181,8 @@ const EXTENT_KEY_PRECISION = 8;
 const STOPS_RANGE_EPSILON = 1e-9;
 const COORD_ASSERT_MIN = -0.25;
 const COORD_ASSERT_MAX = 1.25;
-const GUIDANCE_OFF_ROUTE_THRESHOLD_MAP = 0.01;
-const GUIDANCE_OFF_ROUTE_THRESHOLD_LNGLAT = 0.0012;
+const ROUTE_CLEAR_SNAP_NORM = 0.006;
+const ROUTE_CLEAR_SNAP_LNGLAT = 0.001;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -264,40 +268,136 @@ const downsampleRouteRunVertices = (
   return sampled;
 };
 
-type GuidanceProjection = {
-  progress: number;
-  segmentIndex: number;
-  t: number;
-  distance: number;
-  distanceThreshold: number;
+type GuidanceTrailSample = {
+  mapXY: [number, number] | null;
+  lngLat: [number, number] | null;
 };
 
-const projectToSegment = (
-  point: [number, number],
-  start: [number, number],
-  end: [number, number]
-): { t: number; projected: [number, number]; distanceSquared: number } => {
-  const dx = end[0] - start[0];
-  const dy = end[1] - start[1];
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq <= 1e-12) {
-    const px = point[0] - start[0];
-    const py = point[1] - start[1];
+type GuidanceSnapResult = {
+  progress: number;
+  checkedPoints: number;
+  snappedPoints: number;
+  maxSnappedDistance: number | null;
+  threshold: number | null;
+};
+
+type GuidanceNearestVertex = {
+  index: number;
+  distance: number;
+  threshold: number;
+  coordSpace: "normalized" | "lnglat";
+};
+
+type GuidanceLineSplit = {
+  traveled: [number, number][];
+  remaining: [number, number][];
+};
+
+type GuidanceProgressSnapshot = {
+  progress: number;
+  processedTrailCount: number;
+};
+
+const distanceSquared = (
+  a: [number, number],
+  b: [number, number]
+): number => {
+  const dx = a[0] - b[0];
+  const dy = a[1] - b[1];
+  return dx * dx + dy * dy;
+};
+
+const findNearestGuidanceVertex = (
+  points: RouteGuidanceResolvedPoint[],
+  sample: GuidanceTrailSample
+): GuidanceNearestVertex | null => {
+  if (sample.mapXY) {
+    let bestIndex = -1;
+    let bestDistanceSquared = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < points.length; i += 1) {
+      const routePoint = points[i].mapXY;
+      if (!routePoint) continue;
+      const candidateDistanceSquared = distanceSquared(sample.mapXY, routePoint);
+      if (candidateDistanceSquared < bestDistanceSquared) {
+        bestDistanceSquared = candidateDistanceSquared;
+        bestIndex = i;
+      }
+    }
+    if (bestIndex >= 0) {
+      return {
+        index: bestIndex,
+        distance: Math.sqrt(bestDistanceSquared),
+        threshold: ROUTE_CLEAR_SNAP_NORM,
+        coordSpace: "normalized",
+      };
+    }
+  }
+
+  if (sample.lngLat) {
+    let bestIndex = -1;
+    let bestDistanceSquared = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < points.length; i += 1) {
+      const candidateDistanceSquared = distanceSquared(sample.lngLat, points[i].lngLat);
+      if (candidateDistanceSquared < bestDistanceSquared) {
+        bestDistanceSquared = candidateDistanceSquared;
+        bestIndex = i;
+      }
+    }
+    if (bestIndex >= 0) {
+      return {
+        index: bestIndex,
+        distance: Math.sqrt(bestDistanceSquared),
+        threshold: ROUTE_CLEAR_SNAP_LNGLAT,
+        coordSpace: "lnglat",
+      };
+    }
+  }
+
+  return null;
+};
+
+const snapProgressIndex = (
+  points: RouteGuidanceResolvedPoint[],
+  samples: GuidanceTrailSample[],
+  initialProgress: number
+): GuidanceSnapResult => {
+  if (points.length < 2 || samples.length === 0) {
     return {
-      t: 0,
-      projected: start,
-      distanceSquared: px * px + py * py,
+      progress: initialProgress,
+      checkedPoints: 0,
+      snappedPoints: 0,
+      maxSnappedDistance: null,
+      threshold: null,
     };
   }
-  const tUnclamped = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lenSq;
-  const t = Math.max(0, Math.min(1, tUnclamped));
-  const projected: [number, number] = [start[0] + t * dx, start[1] + t * dy];
-  const px = point[0] - projected[0];
-  const py = point[1] - projected[1];
+
+  let furthestProgress = Math.max(0, initialProgress);
+  let checkedPoints = 0;
+  let snappedPoints = 0;
+  let maxSnappedDistance: number | null = null;
+  let lastThreshold: number | null = null;
+
+  for (const sample of samples) {
+    checkedPoints += 1;
+    const nearest = findNearestGuidanceVertex(points, sample);
+    if (!nearest) continue;
+    if (nearest.distance > nearest.threshold) continue;
+    snappedPoints += 1;
+    lastThreshold = nearest.threshold;
+    if (maxSnappedDistance === null || nearest.distance > maxSnappedDistance) {
+      maxSnappedDistance = nearest.distance;
+    }
+    if (nearest.index > furthestProgress) {
+      furthestProgress = nearest.index;
+    }
+  }
+
   return {
-    t,
-    projected,
-    distanceSquared: px * px + py * py,
+    progress: furthestProgress,
+    checkedPoints,
+    snappedPoints,
+    maxSnappedDistance,
+    threshold: lastThreshold,
   };
 };
 
@@ -310,50 +410,59 @@ const interpolateLngLat = (
   start[1] + (end[1] - start[1]) * t,
 ];
 
-const findGuidanceClosestProjection = (
-  points: RouteGuidanceResolvedPoint[],
-  busMapXY: [number, number] | null,
-  busLngLat: [number, number] | null
-): GuidanceProjection | null => {
-  let best: GuidanceProjection | null = null;
-  if (busMapXY) {
-    for (let i = 0; i < points.length - 1; i += 1) {
-      const start = points[i].mapXY;
-      const end = points[i + 1].mapXY;
-      if (!start || !end) continue;
-      const projection = projectToSegment(busMapXY, start, end);
-      const distance = Math.sqrt(projection.distanceSquared);
-      if (!best || distance < best.distance) {
-        best = {
-          progress: i + projection.t,
-          segmentIndex: i,
-          t: projection.t,
-          distance,
-          distanceThreshold: GUIDANCE_OFF_ROUTE_THRESHOLD_MAP,
-        };
-      }
-    }
-    if (best) return best;
-  }
-
-  if (!busLngLat) return null;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const start = points[i].lngLat;
-    const end = points[i + 1].lngLat;
-    const projection = projectToSegment(busLngLat, start, end);
-    const distance = Math.sqrt(projection.distanceSquared);
-    if (!best || distance < best.distance) {
-      best = {
-        progress: i + projection.t,
-        segmentIndex: i,
-        t: projection.t,
-        distance,
-        distanceThreshold: GUIDANCE_OFF_ROUTE_THRESHOLD_LNGLAT,
-      };
+const dedupeLineCoordinates = (coords: [number, number][]): [number, number][] => {
+  const deduped: [number, number][] = [];
+  for (const coord of coords) {
+    const previous = deduped[deduped.length - 1];
+    if (!previous || previous[0] !== coord[0] || previous[1] !== coord[1]) {
+      deduped.push(coord);
     }
   }
-  return best;
+  return deduped;
 };
+
+const sliceGuidanceTraveledCoordinates = (
+  points: RouteGuidanceResolvedPoint[],
+  progress: number
+): [number, number][] => {
+  if (points.length < 2) return [];
+  const maxProgress = points.length - 1;
+  const clampedProgress = Math.max(0, Math.min(maxProgress, progress));
+  if (clampedProgress <= 0) return [];
+  const segmentIndex = Math.floor(clampedProgress);
+  const t = clampedProgress - segmentIndex;
+  if (segmentIndex >= points.length - 1) {
+    return points.map((point) => point.lngLat);
+  }
+  const start = points[segmentIndex].lngLat;
+  const end = points[segmentIndex + 1].lngLat;
+  const endCoord = interpolateLngLat(start, end, t);
+  const traveled = [
+    ...points.slice(0, segmentIndex + 1).map((point) => point.lngLat),
+    endCoord,
+  ];
+  return dedupeLineCoordinates(traveled);
+};
+
+const splitLineByIndex = (
+  points: RouteGuidanceResolvedPoint[],
+  progress: number
+): GuidanceLineSplit => {
+  const traveled = sliceGuidanceTraveledCoordinates(points, progress);
+  const remaining = sliceGuidanceCoordinates(points, progress);
+  return {
+    traveled: traveled.length >= 2 ? traveled : [],
+    remaining: remaining.length >= 2 ? remaining : [],
+  };
+};
+
+const mergeProgressSnapshots = (
+  current: GuidanceProgressSnapshot,
+  incoming: GuidanceProgressSnapshot
+): GuidanceProgressSnapshot => ({
+  progress: Math.max(current.progress, incoming.progress),
+  processedTrailCount: Math.max(current.processedTrailCount, incoming.processedTrailCount),
+});
 
 const sliceGuidanceCoordinates = (
   points: RouteGuidanceResolvedPoint[],
@@ -592,6 +701,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const lastStopsLayerOrderLogKeyRef = useRef<string | null>(null);
   const routeGuidanceLoadTokenRef = useRef(0);
   const routeGuidanceProgressByUserRef = useRef<Map<string, number>>(new Map());
+  const routeGuidanceProcessedTrailCountRef = useRef<Map<string, number>>(new Map());
   const routeGuidanceActiveKeyRef = useRef<string | null>(null);
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
@@ -870,6 +980,24 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       : String(selectedPlayer.vehicle);
   const selectedPlayerCurrentStop = trimToNull(selectedPlayer?.currentStopCode);
   const selectedPlayerNextStop = trimToNull(selectedPlayer?.nextStop);
+  const activeRunRouteCode = trimToNull(activeRouteRun?.route_code);
+  const activeRunCurrentStopRaw = trimToNull(activeRouteRun?.currentStop);
+  const guidanceViewingMode: "none" | "current" | "past" = activeRouteRun
+    ? isCurrentRouteRunActive
+      ? "current"
+      : "past"
+    : "none";
+  const guidanceRouteCode =
+    activeRouteRunId !== null
+      ? activeRunRouteCode
+      : selectedPlayerRouteCode;
+  const guidanceCurrentStop =
+    activeRunCurrentStopRaw ??
+    (guidanceViewingMode === "current" ? selectedPlayerCurrentStop : null);
+  const allowRouteClearing =
+    guidanceViewingMode !== "none" &&
+    isRoutedRouteCode(guidanceRouteCode) &&
+    !isStopUnknown(guidanceCurrentStop);
   const selectedPlayerOrderedStops = useMemo(() => {
     if (!Array.isArray(selectedPlayer?.orderedRouteStops)) return null;
     const orderedStops = selectedPlayer.orderedRouteStops
@@ -1456,6 +1584,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
   const ensureRouteGuidanceSourceAndLayer = useCallback(
     (map: MapLibreMap, label: string) => {
+      const lineWidthExpression: ExpressionSpecification = [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        9,
+        3,
+        13,
+        4,
+        16,
+        6,
+      ];
       if (!map.getSource(ROUTE_GUIDANCE_SOURCE_ID)) {
         if (import.meta.env.DEV) {
           console.debug("[guidance] add source", {
@@ -1470,12 +1609,41 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         });
       }
 
+      const beforeLayerId = map.getLayer(ROUTE_RUN_LAYER_ID)
+        ? ROUTE_RUN_LAYER_ID
+        : map.getLayer("players-dots")
+          ? "players-dots"
+          : undefined;
+
+      if (!map.getLayer(ROUTE_GUIDANCE_TRAVELED_LAYER_ID)) {
+        if (import.meta.env.DEV) {
+          console.debug("[guidance] add layer", {
+            label,
+            layerId: ROUTE_GUIDANCE_TRAVELED_LAYER_ID,
+            beforeLayerId: beforeLayerId ?? null,
+          });
+        }
+        map.addLayer(
+          {
+            id: ROUTE_GUIDANCE_TRAVELED_LAYER_ID,
+            type: "line",
+            source: ROUTE_GUIDANCE_SOURCE_ID,
+            filter: ["==", ["get", "segment"], "traveled"],
+            layout: {
+              "line-cap": "round",
+              "line-join": "round",
+            },
+            paint: {
+              "line-color": "#2f7bff",
+              "line-opacity": 0.04,
+              "line-width": lineWidthExpression,
+            },
+          },
+          beforeLayerId
+        );
+      }
+
       if (!map.getLayer(ROUTE_GUIDANCE_LAYER_ID)) {
-        const beforeLayerId = map.getLayer(ROUTE_RUN_LAYER_ID)
-          ? ROUTE_RUN_LAYER_ID
-          : map.getLayer("players-dots")
-            ? "players-dots"
-            : undefined;
         if (import.meta.env.DEV) {
           console.debug("[guidance] add layer", {
             label,
@@ -1488,6 +1656,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             id: ROUTE_GUIDANCE_LAYER_ID,
             type: "line",
             source: ROUTE_GUIDANCE_SOURCE_ID,
+            filter: ["==", ["get", "segment"], "remaining"],
             layout: {
               "line-cap": "round",
               "line-join": "round",
@@ -1495,37 +1664,34 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             paint: {
               "line-color": "#2f7bff",
               "line-opacity": 0.85,
-              "line-width": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                9,
-                3,
-                13,
-                4,
-                16,
-                6,
-              ],
+              "line-width": lineWidthExpression,
             },
           },
           beforeLayerId
         );
       }
 
+      if (map.getLayer(ROUTE_GUIDANCE_TRAVELED_LAYER_ID)) {
+        map.setFilter(ROUTE_GUIDANCE_TRAVELED_LAYER_ID, ["==", ["get", "segment"], "traveled"]);
+        map.setPaintProperty(ROUTE_GUIDANCE_TRAVELED_LAYER_ID, "line-color", "#2f7bff");
+        map.setPaintProperty(ROUTE_GUIDANCE_TRAVELED_LAYER_ID, "line-opacity", 0.04);
+        map.setPaintProperty(ROUTE_GUIDANCE_TRAVELED_LAYER_ID, "line-width", lineWidthExpression);
+      }
       if (map.getLayer(ROUTE_GUIDANCE_LAYER_ID)) {
+        map.setFilter(ROUTE_GUIDANCE_LAYER_ID, ["==", ["get", "segment"], "remaining"]);
         map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-color", "#2f7bff");
         map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-opacity", 0.85);
-        map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-width", [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          9,
-          3,
-          13,
-          4,
-          16,
-          6,
-        ]);
+        map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-width", lineWidthExpression);
+      }
+
+      if (map.getLayer(ROUTE_GUIDANCE_TRAVELED_LAYER_ID)) {
+        if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
+          map.moveLayer(ROUTE_GUIDANCE_TRAVELED_LAYER_ID, ROUTE_RUN_LAYER_ID);
+        } else if (map.getLayer("players-dots")) {
+          map.moveLayer(ROUTE_GUIDANCE_TRAVELED_LAYER_ID, "players-dots");
+        }
+      }
+      if (map.getLayer(ROUTE_GUIDANCE_LAYER_ID)) {
         if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
           map.moveLayer(ROUTE_GUIDANCE_LAYER_ID, ROUTE_RUN_LAYER_ID);
         } else if (map.getLayer("players-dots")) {
@@ -1626,15 +1792,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       return;
     }
 
-    const routeCode = selectedPlayerRouteCode ?? "";
-    const vehicleValue = selectedPlayerVehicleValue;
-
+    const routeCode = guidanceRouteCode ?? "";
+    const shouldRequireLiveVehicle = activeRouteRunId === null;
     const invalidRouteLabel = routeCode.trim().toLowerCase() === "not in vehicle";
     if (!isRoutedRouteCode(routeCode) || invalidRouteLabel) {
       clearGuidance("invalid-route-code");
       return;
     }
-    if (!isValidVehicle(vehicleValue)) {
+    if (shouldRequireLiveVehicle && !isValidVehicle(selectedPlayerVehicleValue)) {
       clearGuidance("invalid-vehicle");
       return;
     }
@@ -1643,34 +1808,12 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       return;
     }
 
-    const mapX = selectedPlayer.position?.mapX;
-    const mapY = selectedPlayer.position?.mapY;
-    const worldX = selectedPlayer.position?.x;
-    const worldZ = selectedPlayer.position?.y;
-    let busMapXY: [number, number] | null = null;
-    let busLngLat: [number, number] | null = null;
-    if (
-      typeof mapX === "number" &&
-      typeof mapY === "number" &&
-      isLikelyNormalizedCoord(mapX) &&
-      isLikelyNormalizedCoord(mapY)
-    ) {
-      busMapXY = [mapX, mapY];
-      busLngLat = worldPointToLngLat({ x: mapX, z: mapY });
-    } else if (
-      typeof worldX === "number" &&
-      typeof worldZ === "number" &&
-      Number.isFinite(worldX) &&
-      Number.isFinite(worldZ)
-    ) {
-      busMapXY = worldPointToMapXY({ x: worldX, z: worldZ });
-      busLngLat = worldPointToLngLat({ x: worldX, z: worldZ });
-    }
-
-    const guidanceKey = `${serverId ?? "none"}:${selectedUserId}:${routeCode}`;
+    const guidanceRunId = activeRouteRun?.id ?? activeRouteRunId ?? "live";
+    const guidanceKey = `${serverId ?? "none"}:${selectedUserId}:${routeCode}:${guidanceRunId}`;
     if (routeGuidanceActiveKeyRef.current !== guidanceKey) {
       routeGuidanceActiveKeyRef.current = guidanceKey;
       routeGuidanceProgressByUserRef.current.set(guidanceKey, 0);
+      routeGuidanceProcessedTrailCountRef.current.set(guidanceKey, 0);
     }
 
     let cancelled = false;
@@ -1708,47 +1851,168 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }
 
       const points = loadedGuidancePath.points;
-      let nextProgress = routeGuidanceProgressByUserRef.current.get(guidanceKey) ?? 0;
-      let progressUpdated = false;
-      const closest = findGuidanceClosestProjection(points, busMapXY, busLngLat);
-      if (closest) {
-        if (closest.distance <= closest.distanceThreshold) {
-          const monotonicProgress = Math.max(nextProgress, closest.progress);
-          progressUpdated = monotonicProgress > nextProgress + 1e-6;
-          nextProgress = monotonicProgress;
-          routeGuidanceProgressByUserRef.current.set(guidanceKey, nextProgress);
+      const previousProgressSnapshot: GuidanceProgressSnapshot = {
+        progress: routeGuidanceProgressByUserRef.current.get(guidanceKey) ?? 0,
+        processedTrailCount:
+          routeGuidanceProcessedTrailCountRef.current.get(guidanceKey) ?? 0,
+      };
+      let nextProgressSnapshot = previousProgressSnapshot;
+
+      if (allowRouteClearing) {
+        const sliceStart = Math.max(
+          0,
+          Math.min(previousProgressSnapshot.processedTrailCount, activeRouteRunPoints.length)
+        );
+        const newTrailPoints = activeRouteRunPoints.slice(sliceStart);
+        const snapSamples: GuidanceTrailSample[] = [];
+        for (const point of newTrailPoints) {
+          const mapX = typeof point.mapX === "number" ? point.mapX : null;
+          const mapY = typeof point.mapY === "number" ? point.mapY : null;
+          const worldX = typeof point.x === "number" ? point.x : null;
+          const worldZ = typeof point.z === "number" ? point.z : null;
+          let sampleMapXY: [number, number] | null = null;
+          let sampleLngLat: [number, number] | null = null;
+
+          if (
+            mapX !== null &&
+            mapY !== null &&
+            Number.isFinite(mapX) &&
+            Number.isFinite(mapY) &&
+            isLikelyNormalizedCoord(mapX) &&
+            isLikelyNormalizedCoord(mapY)
+          ) {
+            sampleMapXY = [mapX, mapY];
+            sampleLngLat = worldPointToLngLat({ x: mapX, z: mapY });
+          } else if (
+            worldX !== null &&
+            worldZ !== null &&
+            Number.isFinite(worldX) &&
+            Number.isFinite(worldZ)
+          ) {
+            sampleMapXY = worldPointToMapXY({ x: worldX, z: worldZ });
+            sampleLngLat = worldPointToLngLat({ x: worldX, z: worldZ });
+          }
+          if (!sampleMapXY && !sampleLngLat) continue;
+          snapSamples.push({
+            mapXY: sampleMapXY,
+            lngLat: sampleLngLat,
+          });
         }
+
+        const snapResult = snapProgressIndex(
+          points,
+          snapSamples,
+          previousProgressSnapshot.progress
+        );
+        const incomingSnapshot: GuidanceProgressSnapshot = {
+          progress: snapResult.progress,
+          processedTrailCount: activeRouteRunPoints.length,
+        };
+        nextProgressSnapshot = mergeProgressSnapshots(
+          previousProgressSnapshot,
+          incomingSnapshot
+        );
+        routeGuidanceProgressByUserRef.current.set(
+          guidanceKey,
+          nextProgressSnapshot.progress
+        );
+        routeGuidanceProcessedTrailCountRef.current.set(
+          guidanceKey,
+          nextProgressSnapshot.processedTrailCount
+        );
+
         if (import.meta.env.DEV) {
           console.debug("[guidance] progress", {
             routeCode,
-            idx: closest.segmentIndex,
-            t: Number(closest.t.toFixed(4)),
-            dist: Number(closest.distance.toFixed(6)),
-            threshold: closest.distanceThreshold,
-            updated: progressUpdated,
+            mode: guidanceViewingMode,
+            runId: guidanceRunId,
+            allowRouteClearing,
+            currentStop: guidanceCurrentStop,
+            checkedPoints: snapResult.checkedPoints,
+            snappedPoints: snapResult.snappedPoints,
+            maxSnappedDistance:
+              snapResult.maxSnappedDistance === null
+                ? null
+                : Number(snapResult.maxSnappedDistance.toFixed(6)),
+            threshold: snapResult.threshold,
+            previousProgress: Number(previousProgressSnapshot.progress.toFixed(3)),
+            nextProgress: Number(nextProgressSnapshot.progress.toFixed(3)),
+            updated:
+              nextProgressSnapshot.progress >
+              previousProgressSnapshot.progress + 1e-6,
+          });
+        }
+      } else {
+        routeGuidanceProgressByUserRef.current.set(guidanceKey, 0);
+        routeGuidanceProcessedTrailCountRef.current.set(guidanceKey, 0);
+        nextProgressSnapshot = { progress: 0, processedTrailCount: 0 };
+      }
+
+      const payloadFeatures: GeoJSON.Feature<
+        GeoJSON.LineString,
+        RouteGuidanceFeatureProperties
+      >[] = [];
+      if (allowRouteClearing) {
+        const split = splitLineByIndex(points, nextProgressSnapshot.progress);
+        if (split.traveled.length >= 2) {
+          payloadFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: split.traveled,
+            },
+            properties: {
+              routeCode: loadedGuidancePath.routeCode,
+              sourcePath: loadedGuidancePath.sourcePath,
+              pointCount: split.traveled.length,
+              segment: "traveled",
+              clearing: true,
+              progress: nextProgressSnapshot.progress,
+            },
+          });
+        }
+        if (split.remaining.length >= 2) {
+          payloadFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: split.remaining,
+            },
+            properties: {
+              routeCode: loadedGuidancePath.routeCode,
+              sourcePath: loadedGuidancePath.sourcePath,
+              pointCount: split.remaining.length,
+              segment: "remaining",
+              clearing: true,
+              progress: nextProgressSnapshot.progress,
+            },
+          });
+        }
+      } else {
+        const fullCoordinates = points.map((point) => point.lngLat);
+        if (fullCoordinates.length >= 2) {
+          payloadFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: fullCoordinates,
+            },
+            properties: {
+              routeCode: loadedGuidancePath.routeCode,
+              sourcePath: loadedGuidancePath.sourcePath,
+              pointCount: fullCoordinates.length,
+              segment: "remaining",
+              clearing: false,
+              progress: 0,
+            },
           });
         }
       }
-
-      const remainingCoordinates = sliceGuidanceCoordinates(points, nextProgress);
       const payload: RouteGuidanceFeatureCollection =
-        remainingCoordinates.length >= 2
+        payloadFeatures.length > 0
           ? {
               type: "FeatureCollection",
-              features: [
-                {
-                  type: "Feature",
-                  geometry: {
-                    type: "LineString",
-                    coordinates: remainingCoordinates,
-                  },
-                  properties: {
-                    routeCode: loadedGuidancePath.routeCode,
-                    sourcePath: loadedGuidancePath.sourcePath,
-                    pointCount: remainingCoordinates.length,
-                  },
-                },
-              ],
+              features: payloadFeatures,
             }
           : createEmptyRouteGuidanceFeatureCollection();
 
@@ -1762,6 +2026,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         const allLatitudes = points.map((point) => point.lngLat[1]);
         console.debug("[guidance] routeCode loaded", {
           routeCode,
+          mode: guidanceViewingMode,
+          runId: guidanceRunId,
+          allowRouteClearing,
+          currentStop: guidanceCurrentStop,
           points: points.length,
           sourcePath: loadedGuidancePath.sourcePath,
           bbox: {
@@ -1778,11 +2046,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       cancelled = true;
     };
   }, [
+    activeRouteRun?.id,
+    activeRouteRunId,
+    activeRouteRunPoints,
+    allowRouteClearing,
     extent,
+    guidanceCurrentStop,
+    guidanceRouteCode,
+    guidanceViewingMode,
     mapReady,
     mapRef,
     selectedPlayer,
-    selectedPlayerRouteCode,
     selectedPlayerVehicleValue,
     selectedUserId,
     serverId,
@@ -2837,6 +3111,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     routeGuidanceLoadTokenRef.current = 0;
     routeGuidanceActiveKeyRef.current = null;
     routeGuidanceProgressByUserRef.current.clear();
+    routeGuidanceProcessedTrailCountRef.current.clear();
     routeGuidanceFeatureCollectionRef.current = createEmptyRouteGuidanceFeatureCollection();
     stopsFeatureCollectionRef.current = {
       type: "FeatureCollection",
