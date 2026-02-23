@@ -8,6 +8,7 @@ import maplibregl, {
   type StyleSpecification,
 } from "maplibre-gl";
 import { useTheme } from "../ThemeContext";
+import type { StopOverlayContext } from "../LiveMap";
 import { isRoutedRouteCode, isValidVehicle } from "../api/routeRuns";
 import { useCurrentRouteRun } from "../hooks/useCurrentRouteRun";
 import { useRouteRun } from "../hooks/useRouteRun";
@@ -69,6 +70,7 @@ export type LiveMapMaplibreProps = {
   selectedUserId: number | null;
   selectedStopName?: string | null;
   activeRouteRunId?: string | null;
+  stopOverlayContext?: StopOverlayContext | null;
   onSelectUserId: (userId: number | null) => void;
   onSelectStopName?: (stopName: string | null) => void;
   followSelected?: boolean;
@@ -481,6 +483,12 @@ const formatLinearKey = (linear: WorldToMapLinear | null) => {
   ].join("|");
 };
 
+const trimToNull = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
 const buildBaseStyle = (background: string): StyleSpecification => ({
   version: 8,
   sources: {},
@@ -499,6 +507,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   selectedUserId,
   selectedStopName = null,
   activeRouteRunId = null,
+  stopOverlayContext = null,
   onSelectUserId,
   onSelectStopName,
   followSelected = false,
@@ -854,13 +863,62 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     return players.find((player) => player.userId === selectedUserId) ?? null;
   }, [players, selectedUserId]);
   const selectedPlayerRouteCode =
-    typeof selectedPlayer?.routeCode === "string" && selectedPlayer.routeCode.trim().length > 0
-      ? selectedPlayer.routeCode.trim()
-      : null;
+    trimToNull(selectedPlayer?.routeCode);
   const selectedPlayerVehicleValue =
     selectedPlayer?.vehicle === null || selectedPlayer?.vehicle === undefined
       ? null
       : String(selectedPlayer.vehicle);
+  const selectedPlayerCurrentStop = trimToNull(selectedPlayer?.currentStopCode);
+  const selectedPlayerNextStop = trimToNull(selectedPlayer?.nextStop);
+  const selectedPlayerOrderedStops = useMemo(() => {
+    if (!Array.isArray(selectedPlayer?.orderedRouteStops)) return null;
+    const orderedStops = selectedPlayer.orderedRouteStops
+      .map((stop) => (typeof stop === "string" ? stop.trim() : ""))
+      .filter((stop) => stop.length > 0);
+    return orderedStops.length > 0 ? orderedStops : null;
+  }, [selectedPlayer?.orderedRouteStops]);
+  const stopOverlayRouteCode = useMemo(() => {
+    if (stopOverlayContext?.mode === "run") {
+      return trimToNull(stopOverlayContext.routeCode);
+    }
+    return selectedPlayerRouteCode;
+  }, [selectedPlayerRouteCode, stopOverlayContext]);
+  const stopOverlayCurrentStop = useMemo(() => {
+    if (stopOverlayContext?.mode === "run") {
+      return trimToNull(stopOverlayContext.currentStop);
+    }
+    return selectedPlayerCurrentStop;
+  }, [selectedPlayerCurrentStop, stopOverlayContext]);
+  const stopOverlayNextStop = useMemo(() => {
+    if (stopOverlayContext?.mode === "run") {
+      return trimToNull(stopOverlayContext.nextStop);
+    }
+    return selectedPlayerNextStop;
+  }, [selectedPlayerNextStop, stopOverlayContext]);
+  const stopOverlayAllowHighlight = useMemo(() => {
+    const routeCode = stopOverlayRouteCode;
+    if (!routeCode || !isRoutedRouteCode(routeCode)) return false;
+    if (stopOverlayContext?.mode === "run") return true;
+    return isValidVehicle(selectedPlayerVehicleValue);
+  }, [selectedPlayerVehicleValue, stopOverlayContext, stopOverlayRouteCode]);
+  const stopOverlayOrderedStops = useMemo(() => {
+    const routeCode = stopOverlayRouteCode;
+    if (!routeCode) return null;
+    if (
+      stopOverlayContext?.mode !== "run" &&
+      selectedPlayerOrderedStops &&
+      selectedPlayerRouteCode === routeCode
+    ) {
+      return selectedPlayerOrderedStops;
+    }
+    return getFallbackOrderedStopsForRoute(routeCode);
+  }, [
+    selectedPlayerOrderedStops,
+    selectedPlayerRouteCode,
+    stopOverlayContext,
+    stopOverlayRouteCode,
+  ]);
+  const highlightedRouteCode = stopOverlayAllowHighlight ? stopOverlayRouteCode : null;
 
   const worldToMapSamples = useMemo<WorldToMapSample[]>(() => {
     const samples: WorldToMapSample[] = [];
@@ -949,32 +1007,21 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   );
   const routeStopColorByKey = useMemo(() => {
     const next = new Map<string, "green" | "orange" | "grey">();
-    if (!selectedPlayer) return next;
-    if (!isRoutedRouteCode(selectedPlayer.routeCode)) return next;
-    const vehicleValue =
-      selectedPlayer.vehicle === null || selectedPlayer.vehicle === undefined
-        ? null
-        : String(selectedPlayer.vehicle);
-    if (!isValidVehicle(vehicleValue)) return next;
-
-    const backendOrderedStops =
-      Array.isArray(selectedPlayer.orderedRouteStops) && selectedPlayer.orderedRouteStops.length > 0
-        ? selectedPlayer.orderedRouteStops
-            .map((stop) => (typeof stop === "string" ? stop.trim() : ""))
-            .filter((stop) => stop.length > 0)
-        : null;
-    const routeCode = (selectedPlayer.routeCode ?? "").trim();
-    const orderedStops = backendOrderedStops ?? getFallbackOrderedStopsForRoute(routeCode);
+    if (!stopOverlayAllowHighlight) return next;
+    const orderedStops = stopOverlayOrderedStops;
     if (!orderedStops || orderedStops.length === 0) return next;
 
     const orderedKeys = orderedStops.map((stop) => normalizeStopNameKey(stop));
-    const currentStop = typeof selectedPlayer.currentStopCode === "string" ? selectedPlayer.currentStopCode.trim() : "";
-    const nextStop = typeof selectedPlayer.nextStop === "string" ? selectedPlayer.nextStop.trim() : "";
+    const currentStop = stopOverlayCurrentStop ?? "";
+    const nextStop = stopOverlayNextStop ?? "";
+    const inferNextFromSequence = stopOverlayContext?.mode !== "run";
     const currentStopUnknown = isStopUnknown(currentStop);
     const currentIdx = currentStopUnknown ? -1 : orderedKeys.indexOf(normalizeStopNameKey(currentStop));
     const nextIdxFromName = nextStop.length > 0 ? orderedKeys.indexOf(normalizeStopNameKey(nextStop)) : -1;
     const nextIdxFromSequence =
-      currentIdx >= 0 && currentIdx + 1 < orderedStops.length ? currentIdx + 1 : -1;
+      inferNextFromSequence && currentIdx >= 0 && currentIdx + 1 < orderedStops.length
+        ? currentIdx + 1
+        : -1;
     const nextIdx = nextIdxFromName >= 0 ? nextIdxFromName : nextIdxFromSequence;
 
     orderedStops.forEach((stopName, index) => {
@@ -995,7 +1042,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       next.set(key, "grey");
     });
     return next;
-  }, [selectedPlayer]);
+  }, [
+    stopOverlayAllowHighlight,
+    stopOverlayContext,
+    stopOverlayCurrentStop,
+    stopOverlayNextStop,
+    stopOverlayOrderedStops,
+  ]);
 
   const selectedStopKey = useMemo(() => normalizeStopNameKey(selectedStopName), [selectedStopName]);
 
@@ -1096,7 +1149,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             stopName: feature.properties.stopName ?? feature.properties.name,
             isRouteStop,
             routeStopColor,
-            routeCode: isRouteStop ? selectedPlayerRouteCode : null,
+            routeCode: isRouteStop ? highlightedRouteCode : null,
             isSelectedStop,
             highlightSize: isRouteStop || isSelectedStop ? 1 : 0,
           },
@@ -1111,7 +1164,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     if (sourceCandidate) {
       sourceCandidate.setData(styled);
     }
-  }, [mapReady, mapRef, routeStopColorByKey, selectedPlayerRouteCode, selectedStopKey, stopsBaseVersion]);
+  }, [highlightedRouteCode, mapReady, mapRef, routeStopColorByKey, selectedStopKey, stopsBaseVersion]);
 
   const routeRunBuild = useMemo<{
     featureCollection: RouteRunFeatureCollection;

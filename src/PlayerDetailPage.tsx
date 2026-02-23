@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import AppShell from "./components/AppShell";
-import LiveMap from "./LiveMap";
+import LiveMap, { type StopOverlayContext } from "./LiveMap";
 import { Avatar } from "./components/Avatar";
 import { globalStyles, type Player, type Server } from "./dashboard";
 import {
@@ -15,6 +15,7 @@ import { usePlayerCashLog } from "./hooks/usePlayerCashLog";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { usePlayerEntitlements } from "./hooks/usePlayerEntitlements";
 import { useEntitlementsCatalog } from "./hooks/useEntitlementsCatalog";
+import { useRouteRun } from "./hooks/useRouteRun";
 import { useRouteRuns } from "./hooks/useRouteRuns";
 import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog";
 import { buildJoinUrl } from "./utils/joinUrl";
@@ -359,6 +360,12 @@ const formatBusTitle = (key: string) => {
   return humanizeKey(last);
 };
 
+const trimToNull = (value: string | null | undefined): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
 const PlayerDetailPage: React.FC = () => {
   const { robloxUserId } = useParams<{ robloxUserId: string }>();
   const playerId = Number(robloxUserId);
@@ -381,6 +388,22 @@ const PlayerDetailPage: React.FC = () => {
     selectedServerId,
     Number.isFinite(playerId) ? playerId : null
   );
+  const isCurrentRouteRunActive =
+    activeRouteRunId !== null &&
+    currentRouteRun !== null &&
+    currentRouteRun !== undefined &&
+    currentRouteRun.id === activeRouteRunId;
+  const shouldFetchActiveRouteRunDetail =
+    activeRouteRunId !== null && !isCurrentRouteRunActive;
+  const { data: selectedRouteRun } = useRouteRun(activeRouteRunId, {
+    enabled: shouldFetchActiveRouteRunDetail,
+    refetchIntervalMs: false,
+  });
+  const activeRouteRunDetail = activeRouteRunId
+    ? isCurrentRouteRunActive
+      ? currentRouteRun
+      : selectedRouteRun
+    : null;
   const currentRunSelection = resolveCurrentRunSelection(currentRouteRun);
   const filteredRouteRuns = useMemo(
     () => (routeRunsQuery.data ?? []).filter((run) => shouldIncludeRunInRouteRunsList(run)),
@@ -469,6 +492,29 @@ const PlayerDetailPage: React.FC = () => {
       setSelectedServerId(mapServers[0].serverId);
     }
   }, [mapServers, selectedServerId]);
+  const liveMapSelectedPlayer = useMemo(() => {
+    if (!Number.isFinite(playerId)) return null;
+    const preferredServer =
+      (selectedServerId
+        ? mapServers.find((server) => server.serverId === selectedServerId)
+        : null) ?? mapServers[0];
+    return preferredServer?.players?.find((player) => player.userId === playerId) ?? null;
+  }, [mapServers, playerId, selectedServerId]);
+  const stopOverlayContext: StopOverlayContext =
+    activeRouteRunId !== null && activeRouteRunDetail
+      ? {
+          mode: "run",
+          routeCode: trimToNull(activeRouteRunDetail.route_code) ?? "",
+          currentStop: trimToNull(activeRouteRunDetail.currentStop),
+          nextStop: trimToNull(activeRouteRunDetail.nextStop),
+          runId: activeRouteRunDetail.id,
+        }
+      : {
+          mode: "live",
+          routeCode: trimToNull(liveMapSelectedPlayer?.routeCode),
+          currentStop: trimToNull(liveMapSelectedPlayer?.currentStopCode),
+          nextStop: trimToNull(liveMapSelectedPlayer?.nextStop),
+        };
 
   const cashRows = useMemo(() => cashLogQuery.data ?? [], [cashLogQuery.data]);
   const sortedCashRows = useMemo(
@@ -1020,6 +1066,7 @@ const PlayerDetailPage: React.FC = () => {
               selectedServerId={selectedServerId}
               highlightedPlayerId={playerId}
               activeRouteRunId={activeRouteRunId}
+              stopOverlayContext={stopOverlayContext}
               onSelect={(id) => setSelectedServerId(id)}
               formatServerId={(id) => data.currentServer?.name || id}
             />

@@ -2,13 +2,14 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import "./dashboardLayout.css";
 import { useAuth, type AuthUser } from "./AuthGate";
-import LiveMap from "./LiveMap";
+import LiveMap, { type StopOverlayContext } from "./LiveMap";
 import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
 import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
 import StopSelectMenu, { type StopSelectBusSelection } from "./components/StopSelectMenu";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
+import { useRouteRun } from "./hooks/useRouteRun";
 import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
@@ -97,6 +98,12 @@ export const shortenServerId = (id: string) => {
   const [, jobId] = id.split(":");
   const value = jobId || id;
   return value.length > 8 ? `${value.slice(0, 8)}...` : value;
+};
+
+const trimToNull = (value: string | null | undefined): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
 };
 
 export const getJoinUrl = (server: Server) => {
@@ -426,6 +433,37 @@ const DashboardPage: React.FC = () => {
     currentRunServerId,
     currentRunUserId
   );
+  const isCurrentRouteRunActive =
+    activeRouteRunId !== null &&
+    currentRouteRun !== null &&
+    currentRouteRun !== undefined &&
+    currentRouteRun.id === activeRouteRunId;
+  const shouldFetchActiveRouteRunDetail =
+    activeRouteRunId !== null && !isCurrentRouteRunActive;
+  const { data: selectedRouteRun } = useRouteRun(activeRouteRunId, {
+    enabled: shouldFetchActiveRouteRunDetail,
+    refetchIntervalMs: false,
+  });
+  const activeRouteRunDetail = activeRouteRunId
+    ? isCurrentRouteRunActive
+      ? currentRouteRun
+      : selectedRouteRun
+    : null;
+  const stopOverlayContext: StopOverlayContext =
+    activeRouteRunId !== null && activeRouteRunDetail
+      ? {
+          mode: "run",
+          routeCode: trimToNull(activeRouteRunDetail.route_code) ?? "",
+          currentStop: trimToNull(activeRouteRunDetail.currentStop),
+          nextStop: trimToNull(activeRouteRunDetail.nextStop),
+          runId: activeRouteRunDetail.id,
+        }
+      : {
+          mode: "live",
+          routeCode: trimToNull(selectedPlayerContext?.player?.routeCode),
+          currentStop: trimToNull(selectedPlayerContext?.player?.currentStopCode),
+          nextStop: trimToNull(selectedPlayerContext?.player?.nextStop),
+        };
   const currentRunSelection = resolveCurrentRunSelection(currentRouteRun);
 
   const handleViewSelectedPlayerPage = () => {
@@ -620,6 +658,7 @@ const DashboardPage: React.FC = () => {
         highlightedPlayerId={selectedPlayerId}
         selectedStopName={selectedStopName}
         activeRouteRunId={activeRouteRunId}
+        stopOverlayContext={stopOverlayContext}
         onSelectPlayer={handleSelectPlayerFromMap}
         onSelectStop={handleSelectStopFromMap}
         followSelected={selectionSource === "list"}

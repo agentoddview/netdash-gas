@@ -23,6 +23,8 @@ export type RouteRunSummary = {
 export type RouteRunDetail = RouteRunSummary & {
   user_id: number | null;
   server_id: string | null;
+  currentStop: string | null;
+  nextStop: string | null;
   points: RouteRunPoint[];
 };
 
@@ -157,6 +159,8 @@ const parseRunLike = (value: unknown): RouteRunDetail | null => {
     point_count: toFiniteNumber(row.point_count ?? row.pointCount) ?? points.length,
     user_id: toFiniteNumber(row.user_id ?? row.userId),
     server_id: toNullableString(row.server_id ?? row.serverId),
+    currentStop: toNullableString(row.currentStop ?? row.current_stop),
+    nextStop: toNullableString(row.nextStop ?? row.next_stop),
     points,
   };
 };

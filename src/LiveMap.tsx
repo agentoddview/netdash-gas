@@ -10,12 +10,28 @@ import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, Settings } from "lucid
 import { parseOrderedStops } from "./map/routeStopOrdering";
 import RoutePathCapturePanel from "./components/admin/RoutePathCapturePanel";
 
+export type StopOverlayContext =
+  | {
+      mode: "live";
+      routeCode: string | null;
+      currentStop: string | null;
+      nextStop: string | null;
+    }
+  | {
+      mode: "run";
+      routeCode: string;
+      currentStop: string | null;
+      nextStop: string | null;
+      runId: string;
+    };
+
 export type LiveMapProps = {
   servers: Server[];
   selectedServerId: string | null;
   highlightedPlayerId: number | null;
   selectedStopName?: string | null;
   activeRouteRunId?: string | null;
+  stopOverlayContext?: StopOverlayContext | null;
   onSelect: (id: string) => void;
   onSelectPlayer?: (value: number | null | ((prev: number | null) => number | null)) => void;
   onSelectStop?: (stopName: string | null) => void;
@@ -55,6 +71,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
   highlightedPlayerId,
   selectedStopName = null,
   activeRouteRunId = null,
+  stopOverlayContext = null,
   onSelectPlayer,
   onSelectStop,
   isFullscreen = false,
@@ -271,6 +288,7 @@ const LiveMap: React.FC<LiveMapProps> = ({
           selectedUserId={highlightedPlayerId}
           selectedStopName={selectedStopName}
           activeRouteRunId={activeRouteRunId}
+          stopOverlayContext={stopOverlayContext}
           onSelectUserId={handleSelectUserId}
           onSelectStopName={handleSelectStopName}
           followSelected={followSelected}
