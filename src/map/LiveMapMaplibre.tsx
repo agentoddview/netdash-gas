@@ -35,6 +35,13 @@ import {
   normalizeStopNameKey,
 } from "./routeStopOrdering";
 import {
+  computeStopColorsFromLiveStops,
+  computeStopColorsFromRunPoints,
+  findClosestStopMatches,
+  findStopIndex,
+  type StopColor,
+} from "./stopProgress";
+import {
   loadRouteGuidancePath,
   type RouteGuidanceResolvedPoint,
 } from "./routeGuidance";
@@ -183,6 +190,7 @@ const COORD_ASSERT_MIN = -0.25;
 const COORD_ASSERT_MAX = 1.25;
 const ROUTE_CLEAR_SNAP_NORM = 0.006;
 const ROUTE_CLEAR_SNAP_LNGLAT = 0.001;
+const STOP_PROGRESS_SNAP_RADIUS_NORM = 0.0045;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -1134,48 +1142,183 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [worldToMapLinear]
   );
   const routeStopColorByKey = useMemo(() => {
-    const next = new Map<string, "green" | "orange" | "grey">();
-    if (!stopOverlayAllowHighlight) return next;
-    const orderedStops = stopOverlayOrderedStops;
-    if (!orderedStops || orderedStops.length === 0) return next;
-
-    const orderedKeys = orderedStops.map((stop) => normalizeStopNameKey(stop));
-    const currentStop = stopOverlayCurrentStop ?? "";
-    const nextStop = stopOverlayNextStop ?? "";
+    const next = new Map<string, StopColor>();
+    const orderedStops = stopOverlayOrderedStops ?? [];
     const inferNextFromSequence = stopOverlayContext?.mode !== "run";
-    const currentStopUnknown = isStopUnknown(currentStop);
-    const currentIdx = currentStopUnknown ? -1 : orderedKeys.indexOf(normalizeStopNameKey(currentStop));
-    const nextIdxFromName = nextStop.length > 0 ? orderedKeys.indexOf(normalizeStopNameKey(nextStop)) : -1;
-    const nextIdxFromSequence =
-      inferNextFromSequence && currentIdx >= 0 && currentIdx + 1 < orderedStops.length
-        ? currentIdx + 1
-        : -1;
-    const nextIdx = nextIdxFromName >= 0 ? nextIdxFromName : nextIdxFromSequence;
+    const currentStopRaw = stopOverlayCurrentStop;
+    const nextStopRaw = stopOverlayNextStop;
+    const viewingPastRun = activeRouteRunId !== null && !isCurrentRouteRunActive;
 
-    orderedStops.forEach((stopName, index) => {
-      const key = normalizeStopNameKey(stopName);
-      if (!key) return;
-      if (currentStopUnknown) {
-        next.set(key, "grey");
-        return;
-      }
-      if (currentIdx >= 0 && index <= currentIdx) {
-        next.set(key, "green");
-        return;
-      }
-      if (nextIdx >= 0 && index === nextIdx && (currentIdx < 0 || index > currentIdx)) {
-        next.set(key, "orange");
-        return;
-      }
-      next.set(key, "grey");
+    const liveProgress = computeStopColorsFromLiveStops({
+      routeStops: orderedStops,
+      currentStop: currentStopRaw,
+      nextStop: nextStopRaw,
+      inferNextFromSequence,
     });
+
+    let colorSequence = liveProgress.colors;
+    let currentStopIndex = liveProgress.currentStopIndex;
+    let nextStopIndex = liveProgress.nextStopIndex;
+    let progressSource: "live-stops" | "run-points" | "deadheading" | "disabled" =
+      liveProgress.isDeadheading ? "deadheading" : "live-stops";
+    let runFallbackSummary:
+      | {
+          usedRunPointCount: number;
+          visitedStopCount: number;
+          lastVisitedStopIndex: number;
+        }
+      | null = null;
+
+    const shouldUseRunPointFallback =
+      viewingPastRun &&
+      orderedStops.length > 0 &&
+      !liveProgress.isDeadheading &&
+      (liveProgress.currentStopIndex < 0 ||
+        (typeof nextStopRaw === "string" &&
+          nextStopRaw.trim().length > 0 &&
+          liveProgress.nextStopIndex < 0));
+
+    if (shouldUseRunPointFallback) {
+      const routeStopCoords: Array<[number, number] | null> = orderedStops.map((stopName) => {
+        const stop = stopByNameKey.get(normalizeStopNameKey(stopName));
+        if (!stop) return null;
+        return worldPointToMapXY({ x: stop.x, z: stop.z });
+      });
+      const runPointCoords: Array<[number, number] | null> = activeRouteRunPoints.map((point) => {
+        const mapX = typeof point.mapX === "number" ? point.mapX : null;
+        const mapY = typeof point.mapY === "number" ? point.mapY : null;
+        const worldX = typeof point.x === "number" ? point.x : null;
+        const worldZ = typeof point.z === "number" ? point.z : null;
+        if (
+          mapX !== null &&
+          mapY !== null &&
+          Number.isFinite(mapX) &&
+          Number.isFinite(mapY) &&
+          isLikelyNormalizedCoord(mapX) &&
+          isLikelyNormalizedCoord(mapY)
+        ) {
+          return [mapX, mapY];
+        }
+        if (
+          worldX !== null &&
+          worldZ !== null &&
+          Number.isFinite(worldX) &&
+          Number.isFinite(worldZ)
+        ) {
+          return worldPointToMapXY({ x: worldX, z: worldZ });
+        }
+        return null;
+      });
+      const runProgress = computeStopColorsFromRunPoints({
+        routeStops: orderedStops,
+        routeStopCoords,
+        runPointCoords,
+        snapRadius: STOP_PROGRESS_SNAP_RADIUS_NORM,
+      });
+      colorSequence = runProgress.colors;
+      currentStopIndex = runProgress.lastVisitedStopIndex;
+      nextStopIndex =
+        runProgress.lastVisitedStopIndex >= 0 &&
+        runProgress.lastVisitedStopIndex + 1 < orderedStops.length
+          ? runProgress.lastVisitedStopIndex + 1
+          : -1;
+      progressSource = "run-points";
+      runFallbackSummary = {
+        usedRunPointCount: runProgress.usedRunPointCount,
+        visitedStopCount: runProgress.visitedStopCount,
+        lastVisitedStopIndex: runProgress.lastVisitedStopIndex,
+      };
+    }
+
+    if (stopOverlayAllowHighlight && orderedStops.length > 0) {
+      orderedStops.forEach((stopName, index) => {
+        const key = normalizeStopNameKey(stopName);
+        if (!key) return;
+        next.set(key, colorSequence[index] ?? "grey");
+      });
+    } else {
+      progressSource = "disabled";
+    }
+
+    if (import.meta.env.DEV && selectedUserId !== null) {
+      const selectedCurrentIndex =
+        currentStopIndex >= 0 ? currentStopIndex : findStopIndex(orderedStops, currentStopRaw);
+      const aroundStart =
+        selectedCurrentIndex >= 0 ? Math.max(0, selectedCurrentIndex - 2) : 0;
+      const aroundEnd =
+        selectedCurrentIndex >= 0
+          ? Math.min(orderedStops.length, selectedCurrentIndex + 3)
+          : Math.min(orderedStops.length, 3);
+      const routeStopSample = {
+        first: orderedStops.slice(0, 3),
+        aroundCurrent: orderedStops.slice(aroundStart, aroundEnd),
+        last: orderedStops.slice(Math.max(0, orderedStops.length - 3)),
+      };
+      const greenCount = colorSequence.filter((color) => color === "green").length;
+      const orangeCount = colorSequence.filter((color) => color === "orange").length;
+      const grayCount = colorSequence.filter((color) => color === "grey").length;
+      console.debug("[stops] route-color recompute", {
+        selectedUserId,
+        serverId,
+        activeRouteRunId,
+        viewingPastRun,
+        routeCodeUsed: stopOverlayRouteCode,
+        selectedRunRouteCode: trimToNull(activeRouteRun?.route_code),
+        playerRouteCode: selectedPlayerRouteCode,
+        playerCurrentStop: selectedPlayerCurrentStop,
+        playerNextStop: selectedPlayerNextStop,
+        overlayCurrentStop: currentStopRaw,
+        overlayNextStop: nextStopRaw,
+        inferNextFromSequence,
+        routeStopCount: orderedStops.length,
+        routeStopSample,
+        currentStopIndex,
+        nextStopIndex,
+        greenCount,
+        orangeCount,
+        grayCount,
+        stopOverlayAllowHighlight,
+        progressSource,
+        runFallbackSummary,
+      });
+
+      if (
+        orderedStops.length > 0 &&
+        !liveProgress.isDeadheading &&
+        liveProgress.currentStopIndex < 0 &&
+        !isStopUnknown(currentStopRaw)
+      ) {
+        console.warn("[stops] current stop did not match route stop list", {
+          selectedUserId,
+          serverId,
+          activeRouteRunId,
+          routeCodeUsed: stopOverlayRouteCode,
+          currentStopRaw,
+          closestMatches: findClosestStopMatches(orderedStops, currentStopRaw, 5),
+          routeStopCount: orderedStops.length,
+        });
+      }
+    }
+
     return next;
   }, [
+    activeRouteRun?.route_code,
+    activeRouteRunId,
+    activeRouteRunPoints,
+    isCurrentRouteRunActive,
+    selectedPlayerCurrentStop,
+    selectedPlayerNextStop,
+    selectedPlayerRouteCode,
+    selectedUserId,
+    serverId,
+    stopByNameKey,
     stopOverlayAllowHighlight,
     stopOverlayContext,
     stopOverlayCurrentStop,
     stopOverlayNextStop,
     stopOverlayOrderedStops,
+    stopOverlayRouteCode,
+    worldPointToMapXY,
   ]);
 
   const selectedStopKey = useMemo(() => normalizeStopNameKey(selectedStopName), [selectedStopName]);
@@ -2308,9 +2451,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         name: feature.properties.name,
         coordinates: feature.geometry.coordinates,
       }));
+      const firstColor =
+        data.features.length > 0 ? data.features[0].properties.routeStopColor ?? null : null;
+      const selectionToken = selectionTokenRef.current;
       console.debug("[stops] setData payload", {
         label,
         featureCount: data.features.length,
+        firstRouteStopColor: firstColor,
+        selectionToken,
         firstCoordinates: sample,
         timestamp: new Date().toISOString(),
       });
