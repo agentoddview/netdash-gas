@@ -33,7 +33,10 @@ import {
   isStopUnknown,
   normalizeStopNameKey,
 } from "./routeStopOrdering";
-import { loadRoutePath } from "./routePaths";
+import {
+  loadRouteGuidancePath,
+  type RouteGuidanceResolvedPoint,
+} from "./routeGuidance";
 import { WORLD_BOUNDS } from "./worldBounds";
 
 export type LiveMapPlayer = {
@@ -110,15 +113,15 @@ type RouteRunFeatureCollection = GeoJSON.FeatureCollection<
   RouteRunFeatureProperties
 >;
 
-type RoutePathFeatureProperties = {
+type RouteGuidanceFeatureProperties = {
   routeCode: string;
   sourcePath: string;
   pointCount: number;
 };
 
-type RoutePathFeatureCollection = GeoJSON.FeatureCollection<
+type RouteGuidanceFeatureCollection = GeoJSON.FeatureCollection<
   GeoJSON.LineString,
-  RoutePathFeatureProperties
+  RouteGuidanceFeatureProperties
 >;
 
 type OverlayCoordSpace = "normalized" | "lnglat";
@@ -161,8 +164,8 @@ const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
 const ROUTE_RUN_SOURCE_ID = "route-run-src";
 const ROUTE_RUN_LAYER_ID = "route-run-layer";
-const ROUTE_PATH_SOURCE_ID = "netdash-route-path-src";
-const ROUTE_PATH_LAYER_ID = "netdash-route-path-layer";
+const ROUTE_GUIDANCE_SOURCE_ID = "route-guidance-src";
+const ROUTE_GUIDANCE_LAYER_ID = "route-guidance-line";
 const MAX_ROUTE_RUN_POINTS = 12_000;
 const MAX_ROUTE_RUN_SEGMENTS = 4000;
 const ZERO_SEGMENT_THRESHOLD = 1e-6;
@@ -172,6 +175,8 @@ const EXTENT_KEY_PRECISION = 8;
 const STOPS_RANGE_EPSILON = 1e-9;
 const COORD_ASSERT_MIN = -0.25;
 const COORD_ASSERT_MAX = 1.25;
+const GUIDANCE_OFF_ROUTE_THRESHOLD_MAP = 0.01;
+const GUIDANCE_OFF_ROUTE_THRESHOLD_LNGLAT = 0.0012;
 
 const clampLat = (value: number) => Math.max(-85, Math.min(85, value));
 
@@ -192,7 +197,7 @@ const createEmptyRouteRunFeatureCollection = (): RouteRunFeatureCollection => ({
   features: [],
 });
 
-const createEmptyRoutePathFeatureCollection = (): RoutePathFeatureCollection => ({
+const createEmptyRouteGuidanceFeatureCollection = (): RouteGuidanceFeatureCollection => ({
   type: "FeatureCollection",
   features: [],
 });
@@ -255,6 +260,126 @@ const downsampleRouteRunVertices = (
     sampled.push(finalVertex);
   }
   return sampled;
+};
+
+type GuidanceProjection = {
+  progress: number;
+  segmentIndex: number;
+  t: number;
+  distance: number;
+  distanceThreshold: number;
+};
+
+const projectToSegment = (
+  point: [number, number],
+  start: [number, number],
+  end: [number, number]
+): { t: number; projected: [number, number]; distanceSquared: number } => {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) {
+    const px = point[0] - start[0];
+    const py = point[1] - start[1];
+    return {
+      t: 0,
+      projected: start,
+      distanceSquared: px * px + py * py,
+    };
+  }
+  const tUnclamped = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lenSq;
+  const t = Math.max(0, Math.min(1, tUnclamped));
+  const projected: [number, number] = [start[0] + t * dx, start[1] + t * dy];
+  const px = point[0] - projected[0];
+  const py = point[1] - projected[1];
+  return {
+    t,
+    projected,
+    distanceSquared: px * px + py * py,
+  };
+};
+
+const interpolateLngLat = (
+  start: [number, number],
+  end: [number, number],
+  t: number
+): [number, number] => [
+  start[0] + (end[0] - start[0]) * t,
+  start[1] + (end[1] - start[1]) * t,
+];
+
+const findGuidanceClosestProjection = (
+  points: RouteGuidanceResolvedPoint[],
+  busMapXY: [number, number] | null,
+  busLngLat: [number, number] | null
+): GuidanceProjection | null => {
+  let best: GuidanceProjection | null = null;
+  if (busMapXY) {
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const start = points[i].mapXY;
+      const end = points[i + 1].mapXY;
+      if (!start || !end) continue;
+      const projection = projectToSegment(busMapXY, start, end);
+      const distance = Math.sqrt(projection.distanceSquared);
+      if (!best || distance < best.distance) {
+        best = {
+          progress: i + projection.t,
+          segmentIndex: i,
+          t: projection.t,
+          distance,
+          distanceThreshold: GUIDANCE_OFF_ROUTE_THRESHOLD_MAP,
+        };
+      }
+    }
+    if (best) return best;
+  }
+
+  if (!busLngLat) return null;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const start = points[i].lngLat;
+    const end = points[i + 1].lngLat;
+    const projection = projectToSegment(busLngLat, start, end);
+    const distance = Math.sqrt(projection.distanceSquared);
+    if (!best || distance < best.distance) {
+      best = {
+        progress: i + projection.t,
+        segmentIndex: i,
+        t: projection.t,
+        distance,
+        distanceThreshold: GUIDANCE_OFF_ROUTE_THRESHOLD_LNGLAT,
+      };
+    }
+  }
+  return best;
+};
+
+const sliceGuidanceCoordinates = (
+  points: RouteGuidanceResolvedPoint[],
+  progress: number
+): [number, number][] => {
+  if (points.length < 2) return [];
+  const maxProgress = points.length - 1;
+  const clampedProgress = Math.max(0, Math.min(maxProgress, progress));
+  const segmentIndex = Math.floor(clampedProgress);
+  const t = clampedProgress - segmentIndex;
+  if (segmentIndex >= points.length - 1) {
+    return [points[points.length - 1].lngLat];
+  }
+  const start = points[segmentIndex].lngLat;
+  const end = points[segmentIndex + 1].lngLat;
+  const first = interpolateLngLat(start, end, t);
+  const remaining: [number, number][] = [
+    first,
+    ...points.slice(segmentIndex + 1).map((point) => point.lngLat),
+  ];
+  const deduped: [number, number][] = [];
+  for (const coord of remaining) {
+    const previous = deduped[deduped.length - 1];
+    if (!previous || previous[0] !== coord[0] || previous[1] !== coord[1]) {
+      deduped.push(coord);
+    }
+  }
+  return deduped;
 };
 
 function computeAspectCorrectImageCoords(opts: {
@@ -427,8 +552,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const routeRunFeatureCollectionRef = useRef<RouteRunFeatureCollection>(
     createEmptyRouteRunFeatureCollection()
   );
-  const routePathFeatureCollectionRef = useRef<RoutePathFeatureCollection>(
-    createEmptyRoutePathFeatureCollection()
+  const routeGuidanceFeatureCollectionRef = useRef<RouteGuidanceFeatureCollection>(
+    createEmptyRouteGuidanceFeatureCollection()
   );
   const stopsFeatureCollectionRef = useRef<
     GeoJSON.FeatureCollection<GeoJSON.Point, StopFeatureProperties>
@@ -456,7 +581,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   const lastPlayerPathLogKeyRef = useRef<string | null>(null);
   const lastStopsFailKeyRef = useRef<string | null>(null);
   const lastStopsLayerOrderLogKeyRef = useRef<string | null>(null);
-  const routePathLoadTokenRef = useRef(0);
+  const routeGuidanceLoadTokenRef = useRef(0);
+  const routeGuidanceProgressByUserRef = useRef<Map<string, number>>(new Map());
+  const routeGuidanceActiveKeyRef = useRef<string | null>(null);
   const selectionTokenRef = useRef(0);
   const [activeSelectionToken, setActiveSelectionToken] = useState(0);
   const extentAspectRef = useRef(1);
@@ -1274,40 +1401,40 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     [mapReady, mapRef]
   );
 
-  const ensureRoutePathSourceAndLayer = useCallback(
+  const ensureRouteGuidanceSourceAndLayer = useCallback(
     (map: MapLibreMap, label: string) => {
-      if (!map.getSource(ROUTE_PATH_SOURCE_ID)) {
+      if (!map.getSource(ROUTE_GUIDANCE_SOURCE_ID)) {
         if (import.meta.env.DEV) {
-          console.debug("[route-path] add source", {
+          console.debug("[guidance] add source", {
             label,
-            sourceId: ROUTE_PATH_SOURCE_ID,
-            featureCount: routePathFeatureCollectionRef.current.features.length,
+            sourceId: ROUTE_GUIDANCE_SOURCE_ID,
+            featureCount: routeGuidanceFeatureCollectionRef.current.features.length,
           });
         }
-        map.addSource(ROUTE_PATH_SOURCE_ID, {
+        map.addSource(ROUTE_GUIDANCE_SOURCE_ID, {
           type: "geojson",
-          data: routePathFeatureCollectionRef.current,
+          data: routeGuidanceFeatureCollectionRef.current,
         });
       }
 
-      if (!map.getLayer(ROUTE_PATH_LAYER_ID)) {
+      if (!map.getLayer(ROUTE_GUIDANCE_LAYER_ID)) {
         const beforeLayerId = map.getLayer(ROUTE_RUN_LAYER_ID)
           ? ROUTE_RUN_LAYER_ID
           : map.getLayer("players-dots")
             ? "players-dots"
             : undefined;
         if (import.meta.env.DEV) {
-          console.debug("[route-path] add layer", {
+          console.debug("[guidance] add layer", {
             label,
-            layerId: ROUTE_PATH_LAYER_ID,
+            layerId: ROUTE_GUIDANCE_LAYER_ID,
             beforeLayerId: beforeLayerId ?? null,
           });
         }
         map.addLayer(
           {
-            id: ROUTE_PATH_LAYER_ID,
+            id: ROUTE_GUIDANCE_LAYER_ID,
             type: "line",
-            source: ROUTE_PATH_SOURCE_ID,
+            source: ROUTE_GUIDANCE_SOURCE_ID,
             layout: {
               "line-cap": "round",
               "line-join": "round",
@@ -1315,35 +1442,55 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
             paint: {
               "line-color": "#2f7bff",
               "line-opacity": 0.85,
-              "line-width": 4,
+              "line-width": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                9,
+                3,
+                13,
+                4,
+                16,
+                6,
+              ],
             },
           },
           beforeLayerId
         );
       }
 
-      if (map.getLayer(ROUTE_PATH_LAYER_ID)) {
-        map.setPaintProperty(ROUTE_PATH_LAYER_ID, "line-color", "#2f7bff");
-        map.setPaintProperty(ROUTE_PATH_LAYER_ID, "line-opacity", 0.85);
-        map.setPaintProperty(ROUTE_PATH_LAYER_ID, "line-width", 4);
+      if (map.getLayer(ROUTE_GUIDANCE_LAYER_ID)) {
+        map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-color", "#2f7bff");
+        map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-opacity", 0.85);
+        map.setPaintProperty(ROUTE_GUIDANCE_LAYER_ID, "line-width", [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          9,
+          3,
+          13,
+          4,
+          16,
+          6,
+        ]);
         if (map.getLayer(ROUTE_RUN_LAYER_ID)) {
-          map.moveLayer(ROUTE_PATH_LAYER_ID, ROUTE_RUN_LAYER_ID);
+          map.moveLayer(ROUTE_GUIDANCE_LAYER_ID, ROUTE_RUN_LAYER_ID);
         } else if (map.getLayer("players-dots")) {
-          map.moveLayer(ROUTE_PATH_LAYER_ID, "players-dots");
+          map.moveLayer(ROUTE_GUIDANCE_LAYER_ID, "players-dots");
         }
       }
     },
     []
   );
 
-  const writeRoutePathGeojson = useCallback(
-    (map: MapLibreMap, label: string, data: RoutePathFeatureCollection) => {
-      ensureRoutePathSourceAndLayer(map, `${label}:ensure`);
-      const sourceCandidate = map.getSource(ROUTE_PATH_SOURCE_ID);
+  const writeRouteGuidanceGeojson = useCallback(
+    (map: MapLibreMap, label: string, data: RouteGuidanceFeatureCollection) => {
+      ensureRouteGuidanceSourceAndLayer(map, `${label}:ensure`);
+      const sourceCandidate = map.getSource(ROUTE_GUIDANCE_SOURCE_ID);
       if (!sourceCandidate) {
         if (import.meta.env.DEV) {
-          console.warn("[route-path] source missing before setData", {
-            sourceId: ROUTE_PATH_SOURCE_ID,
+          console.warn("[guidance] source missing before setData", {
+            sourceId: ROUTE_GUIDANCE_SOURCE_ID,
             label,
           });
         }
@@ -1354,8 +1501,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       };
       if (typeof maybeGeoJsonSource.setData !== "function") {
         if (import.meta.env.DEV) {
-          console.warn("[route-path] source is not geojson", {
-            sourceId: ROUTE_PATH_SOURCE_ID,
+          console.warn("[guidance] source is not geojson", {
+            sourceId: ROUTE_GUIDANCE_SOURCE_ID,
             label,
           });
         }
@@ -1364,7 +1511,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       (maybeGeoJsonSource as GeoJSONSource).setData(data);
       return true;
     },
-    [ensureRoutePathSourceAndLayer]
+    [ensureRouteGuidanceSourceAndLayer]
   );
 
   useEffect(() => {
@@ -1402,18 +1549,19 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   ]);
 
   useEffect(() => {
-    const nextToken = routePathLoadTokenRef.current + 1;
-    routePathLoadTokenRef.current = nextToken;
+    const nextToken = routeGuidanceLoadTokenRef.current + 1;
+    routeGuidanceLoadTokenRef.current = nextToken;
     const map = mapRef.current;
 
-    const clearRoutePath = (reason: string) => {
-      const empty = createEmptyRoutePathFeatureCollection();
-      routePathFeatureCollectionRef.current = empty;
+    const clearGuidance = (reason: string) => {
+      const empty = createEmptyRouteGuidanceFeatureCollection();
+      routeGuidanceFeatureCollectionRef.current = empty;
+      routeGuidanceActiveKeyRef.current = null;
       if (map && mapReady) {
-        writeRoutePathGeojson(map, `clear:${reason}`, empty);
+        writeRouteGuidanceGeojson(map, `clear:${reason}`, empty);
       }
       if (import.meta.env.DEV) {
-        console.debug("[route-path] cleared", {
+        console.debug("[guidance] cleared", {
           reason,
           selectedUserId,
         });
@@ -1421,7 +1569,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     };
 
     if (selectedUserId === null || !selectedPlayer || !mapReady || !map) {
-      clearRoutePath("no-selected-player");
+      clearGuidance("no-selected-player");
       return;
     }
 
@@ -1430,67 +1578,146 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
     const invalidRouteLabel = routeCode.trim().toLowerCase() === "not in vehicle";
     if (!isRoutedRouteCode(routeCode) || invalidRouteLabel) {
-      clearRoutePath("invalid-route-code");
+      clearGuidance("invalid-route-code");
       return;
     }
     if (!isValidVehicle(vehicleValue)) {
-      clearRoutePath("invalid-vehicle");
+      clearGuidance("invalid-vehicle");
       return;
     }
     if (!extent) {
-      clearRoutePath("extent-unavailable");
+      clearGuidance("extent-unavailable");
       return;
+    }
+
+    const mapX = selectedPlayer.position?.mapX;
+    const mapY = selectedPlayer.position?.mapY;
+    const worldX = selectedPlayer.position?.x;
+    const worldZ = selectedPlayer.position?.y;
+    let busMapXY: [number, number] | null = null;
+    let busLngLat: [number, number] | null = null;
+    if (
+      typeof mapX === "number" &&
+      typeof mapY === "number" &&
+      isLikelyNormalizedCoord(mapX) &&
+      isLikelyNormalizedCoord(mapY)
+    ) {
+      busMapXY = [mapX, mapY];
+      busLngLat = worldPointToLngLat({ x: mapX, z: mapY });
+    } else if (
+      typeof worldX === "number" &&
+      typeof worldZ === "number" &&
+      Number.isFinite(worldX) &&
+      Number.isFinite(worldZ)
+    ) {
+      busMapXY = worldPointToMapXY({ x: worldX, z: worldZ });
+      busLngLat = worldPointToLngLat({ x: worldX, z: worldZ });
+    }
+
+    const guidanceKey = `${serverId ?? "none"}:${selectedUserId}:${routeCode}`;
+    if (routeGuidanceActiveKeyRef.current !== guidanceKey) {
+      routeGuidanceActiveKeyRef.current = guidanceKey;
+      routeGuidanceProgressByUserRef.current.set(guidanceKey, 0);
     }
 
     let cancelled = false;
     void (async () => {
-      const loadedFeature = await loadRoutePath(routeCode, {
+      const loadedGuidancePath = await loadRouteGuidancePath(routeCode, {
         extent,
         linear: worldToMapLinear,
       });
       if (cancelled) return;
-      if (nextToken !== routePathLoadTokenRef.current) {
+      if (nextToken !== routeGuidanceLoadTokenRef.current) {
         if (import.meta.env.DEV) {
-          console.debug("[route-path] blocked stale load", {
+          console.debug("[guidance] blocked stale load", {
             routeCode,
             token: nextToken,
-            activeToken: routePathLoadTokenRef.current,
+            activeToken: routeGuidanceLoadTokenRef.current,
           });
         }
         return;
       }
 
-      const payload: RoutePathFeatureCollection = {
-        type: "FeatureCollection",
-        features: loadedFeature ? [loadedFeature] : [],
-      };
-      routePathFeatureCollectionRef.current = payload;
-      const activeMap = mapRef.current;
-      if (activeMap && mapReady) {
-        writeRoutePathGeojson(activeMap, `route:${routeCode}`, payload);
-      }
-
-      if (import.meta.env.DEV) {
-        if (!loadedFeature) {
-          console.debug("[route-path] no planned route loaded", {
+      if (!loadedGuidancePath) {
+        const empty = createEmptyRouteGuidanceFeatureCollection();
+        routeGuidanceFeatureCollectionRef.current = empty;
+        const activeMap = mapRef.current;
+        if (activeMap && mapReady) {
+          writeRouteGuidanceGeojson(activeMap, `route:${routeCode}:missing`, empty);
+        }
+        if (import.meta.env.DEV) {
+          console.debug("[guidance] no route file", {
             routeCode,
             selectedUserId,
           });
-        } else {
-          const longitudes = loadedFeature.geometry.coordinates.map((coord) => coord[0]);
-          const latitudes = loadedFeature.geometry.coordinates.map((coord) => coord[1]);
-          console.debug("[route-path] loaded planned route", {
+        }
+        return;
+      }
+
+      const points = loadedGuidancePath.points;
+      let nextProgress = routeGuidanceProgressByUserRef.current.get(guidanceKey) ?? 0;
+      let progressUpdated = false;
+      const closest = findGuidanceClosestProjection(points, busMapXY, busLngLat);
+      if (closest) {
+        if (closest.distance <= closest.distanceThreshold) {
+          const monotonicProgress = Math.max(nextProgress, closest.progress);
+          progressUpdated = monotonicProgress > nextProgress + 1e-6;
+          nextProgress = monotonicProgress;
+          routeGuidanceProgressByUserRef.current.set(guidanceKey, nextProgress);
+        }
+        if (import.meta.env.DEV) {
+          console.debug("[guidance] progress", {
             routeCode,
-            sourcePath: loadedFeature.properties.sourcePath,
-            pointCount: loadedFeature.geometry.coordinates.length,
-            bbox: {
-              minLng: Math.min(...longitudes),
-              maxLng: Math.max(...longitudes),
-              minLat: Math.min(...latitudes),
-              maxLat: Math.max(...latitudes),
-            },
+            idx: closest.segmentIndex,
+            t: Number(closest.t.toFixed(4)),
+            dist: Number(closest.distance.toFixed(6)),
+            threshold: closest.distanceThreshold,
+            updated: progressUpdated,
           });
         }
+      }
+
+      const remainingCoordinates = sliceGuidanceCoordinates(points, nextProgress);
+      const payload: RouteGuidanceFeatureCollection =
+        remainingCoordinates.length >= 2
+          ? {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  geometry: {
+                    type: "LineString",
+                    coordinates: remainingCoordinates,
+                  },
+                  properties: {
+                    routeCode: loadedGuidancePath.routeCode,
+                    sourcePath: loadedGuidancePath.sourcePath,
+                    pointCount: remainingCoordinates.length,
+                  },
+                },
+              ],
+            }
+          : createEmptyRouteGuidanceFeatureCollection();
+
+      routeGuidanceFeatureCollectionRef.current = payload;
+      const activeMap = mapRef.current;
+      if (activeMap && mapReady) {
+        writeRouteGuidanceGeojson(activeMap, `route:${routeCode}`, payload);
+      }
+      if (import.meta.env.DEV) {
+        const allLongitudes = points.map((point) => point.lngLat[0]);
+        const allLatitudes = points.map((point) => point.lngLat[1]);
+        console.debug("[guidance] routeCode loaded", {
+          routeCode,
+          points: points.length,
+          sourcePath: loadedGuidancePath.sourcePath,
+          bbox: {
+            minLng: Math.min(...allLongitudes),
+            maxLng: Math.max(...allLongitudes),
+            minLat: Math.min(...allLatitudes),
+            maxLat: Math.max(...allLatitudes),
+          },
+        });
       }
     })();
 
@@ -1501,11 +1728,15 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     extent,
     mapReady,
     mapRef,
+    selectedPlayer,
     selectedPlayerRouteCode,
     selectedPlayerVehicleValue,
     selectedUserId,
+    serverId,
+    worldPointToLngLat,
+    worldPointToMapXY,
     worldToMapLinear,
-    writeRoutePathGeojson,
+    writeRouteGuidanceGeojson,
   ]);
 
   const getStopsPreferredBeforeLayerId = useCallback((map: MapLibreMap): string | null => {
@@ -2550,8 +2781,10 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     });
     mapRef.current = map;
     mapInstanceIdRef.current += 1;
-    routePathLoadTokenRef.current = 0;
-    routePathFeatureCollectionRef.current = createEmptyRoutePathFeatureCollection();
+    routeGuidanceLoadTokenRef.current = 0;
+    routeGuidanceActiveKeyRef.current = null;
+    routeGuidanceProgressByUserRef.current.clear();
+    routeGuidanceFeatureCollectionRef.current = createEmptyRouteGuidanceFeatureCollection();
     stopsFeatureCollectionRef.current = {
       type: "FeatureCollection",
       features: [],
@@ -2722,11 +2955,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const handleTouchStart = () => registerInteraction();
     const handleStyleData = () => {
       if (!map.isStyleLoaded()) return;
-      ensureRoutePathSourceAndLayer(map, "styledata");
-      writeRoutePathGeojson(
+      ensureRouteGuidanceSourceAndLayer(map, "styledata");
+      writeRouteGuidanceGeojson(
         map,
-        "styledata:route-path",
-        routePathFeatureCollectionRef.current
+        "styledata:guidance",
+        routeGuidanceFeatureCollectionRef.current
       );
       ensureStopsSourceAndLayer(map, "styledata");
       writeStopsSourceData(
@@ -2834,11 +3067,11 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         });
       }
 
-      ensureRoutePathSourceAndLayer(map, "style-ready");
-      writeRoutePathGeojson(
+      ensureRouteGuidanceSourceAndLayer(map, "style-ready");
+      writeRouteGuidanceGeojson(
         map,
-        "style-ready:route-path",
-        routePathFeatureCollectionRef.current
+        "style-ready:guidance",
+        routeGuidanceFeatureCollectionRef.current
       );
 
       map.addSource("players", {
@@ -3017,8 +3250,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     mapRef,
     updateHoverState,
     updateStopHoverState,
-    ensureRoutePathSourceAndLayer,
-    writeRoutePathGeojson,
+    ensureRouteGuidanceSourceAndLayer,
+    writeRouteGuidanceGeojson,
     ensureStopsSourceAndLayer,
     writeStopsSourceData,
     runStopsHealthCheck,
