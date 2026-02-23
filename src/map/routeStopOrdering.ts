@@ -1,3 +1,5 @@
+import { normalizeStopName } from "./stopProgress";
+
 type StopLikeRecord = {
   stopName?: unknown;
   name?: unknown;
@@ -30,7 +32,7 @@ export const normalizeRouteCode = (routeCode: string | number | null | undefined
 
 export const normalizeStopNameKey = (stopName: string | null | undefined): string => {
   if (typeof stopName !== "string") return "";
-  return stopName.trim().toLowerCase();
+  return normalizeStopName(stopName);
 };
 
 export const isStopUnknown = (stopName: string | null | undefined): boolean => {
@@ -100,4 +102,3 @@ export const getFallbackOrderedStopsForRoute = (
   if (!normalized) return null;
   return routeStopsByCode.get(normalized) ?? null;
 };
-

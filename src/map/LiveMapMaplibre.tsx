@@ -1015,22 +1015,33 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   }, [selectedPlayer?.orderedRouteStops]);
   const stopOverlayRouteCode = useMemo(() => {
     if (stopOverlayContext?.mode === "run") {
-      return trimToNull(stopOverlayContext.routeCode);
+      const runRouteCode = trimToNull(stopOverlayContext.routeCode);
+      if (runRouteCode) return runRouteCode;
+      if (isCurrentRouteRunActive) return selectedPlayerRouteCode;
+      return null;
     }
     return selectedPlayerRouteCode;
-  }, [selectedPlayerRouteCode, stopOverlayContext]);
+  }, [isCurrentRouteRunActive, selectedPlayerRouteCode, stopOverlayContext]);
   const stopOverlayCurrentStop = useMemo(() => {
     if (stopOverlayContext?.mode === "run") {
-      return trimToNull(stopOverlayContext.currentStop);
+      const runCurrentStop = trimToNull(stopOverlayContext.currentStop);
+      if (isCurrentRouteRunActive && isStopUnknown(runCurrentStop)) {
+        return selectedPlayerCurrentStop;
+      }
+      return runCurrentStop;
     }
     return selectedPlayerCurrentStop;
-  }, [selectedPlayerCurrentStop, stopOverlayContext]);
+  }, [isCurrentRouteRunActive, selectedPlayerCurrentStop, stopOverlayContext]);
   const stopOverlayNextStop = useMemo(() => {
     if (stopOverlayContext?.mode === "run") {
-      return trimToNull(stopOverlayContext.nextStop);
+      const runNextStop = trimToNull(stopOverlayContext.nextStop);
+      if (isCurrentRouteRunActive && !runNextStop) {
+        return selectedPlayerNextStop;
+      }
+      return runNextStop;
     }
     return selectedPlayerNextStop;
-  }, [selectedPlayerNextStop, stopOverlayContext]);
+  }, [isCurrentRouteRunActive, selectedPlayerNextStop, stopOverlayContext]);
   const stopOverlayAllowHighlight = useMemo(() => {
     const routeCode = stopOverlayRouteCode;
     if (!routeCode || !isRoutedRouteCode(routeCode)) return false;
@@ -1257,29 +1268,31 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       const greenCount = colorSequence.filter((color) => color === "green").length;
       const orangeCount = colorSequence.filter((color) => color === "orange").length;
       const grayCount = colorSequence.filter((color) => color === "grey").length;
-      console.debug("[stops] route-color recompute", {
+      console.debug("[stopProgress]", {
         selectedUserId,
         serverId,
         activeRouteRunId,
-        viewingPastRun,
-        routeCodeUsed: stopOverlayRouteCode,
+        mode: viewingPastRun ? "past-run" : "live",
+        usedRouteCode: stopOverlayRouteCode,
         selectedRunRouteCode: trimToNull(activeRouteRun?.route_code),
         playerRouteCode: selectedPlayerRouteCode,
         playerCurrentStop: selectedPlayerCurrentStop,
         playerNextStop: selectedPlayerNextStop,
-        overlayCurrentStop: currentStopRaw,
-        overlayNextStop: nextStopRaw,
+        usedCurrentStop: currentStopRaw,
+        usedNextStop: nextStopRaw,
         inferNextFromSequence,
-        routeStopCount: orderedStops.length,
+        stopsCount: orderedStops.length,
         routeStopSample,
         currentStopIndex,
         nextStopIndex,
-        greenCount,
-        orangeCount,
-        grayCount,
-        stopOverlayAllowHighlight,
-        progressSource,
-        runFallbackSummary,
+        colorCounts: {
+          green: greenCount,
+          orange: orangeCount,
+          gray: grayCount,
+        },
+        allowHighlight: stopOverlayAllowHighlight,
+        source: progressSource,
+        runFallback: runFallbackSummary,
       });
 
       if (
@@ -1288,14 +1301,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         liveProgress.currentStopIndex < 0 &&
         !isStopUnknown(currentStopRaw)
       ) {
-        console.warn("[stops] current stop did not match route stop list", {
-          selectedUserId,
-          serverId,
-          activeRouteRunId,
-          routeCodeUsed: stopOverlayRouteCode,
-          currentStopRaw,
+        console.warn("[stopProgress] stop name did not match route list", {
+          usedRouteCode: stopOverlayRouteCode,
+          usedCurrentStop: currentStopRaw,
+          usedNextStop: nextStopRaw,
           closestMatches: findClosestStopMatches(orderedStops, currentStopRaw, 5),
-          routeStopCount: orderedStops.length,
+          routeStopSamples: [
+            orderedStops[0] ?? null,
+            orderedStops[1] ?? null,
+            orderedStops[2] ?? null,
+            orderedStops[orderedStops.length - 1] ?? null,
+          ],
         });
       }
     }
@@ -2453,11 +2469,14 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       }));
       const firstColor =
         data.features.length > 0 ? data.features[0].properties.routeStopColor ?? null : null;
+      const firstProperties =
+        data.features.length > 0 ? data.features[0].properties : null;
       const selectionToken = selectionTokenRef.current;
-      console.debug("[stops] setData payload", {
+      console.debug("[stops:setData]", {
         label,
         featureCount: data.features.length,
         firstRouteStopColor: firstColor,
+        firstProperties,
         selectionToken,
         firstCoordinates: sample,
         timestamp: new Date().toISOString(),
