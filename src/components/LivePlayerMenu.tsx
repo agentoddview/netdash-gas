@@ -113,17 +113,7 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
     : String(player.vehicle);
   const prettyBusName = stripLeadingBusWord(prettifyBusName(player?.bus));
   const busValue = prettyBusName ?? "N/A";
-  const normalizeBusLookupKey = useCallback((value: string) => {
-    const trimmed = value.trim().toLowerCase();
-    return trimmed
-      .replace(/\s+ad$/i, "")
-      .replace(/\s+ad\b/i, "")
-      .replace(/[\/:()]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }, []);
-  const busLookupKey = player?.bus ? normalizeBusLookupKey(player.bus) : null;
-  const busImageSrc = getBusImageSrc(busLookupKey ?? player?.bus ?? null);
+  const busImageSrc = getBusImageSrc(player?.bus ?? null);
   const busWatermarkLabel = busValue === "N/A" ? "Unknown Bus" : busValue;
   const roleValue = hasValue(player?.team) ? player?.team?.trim() : hasValue(player?.role) ? player?.role?.trim() : "N/A";
   const rankValue = hasValue(player?.rank) ? player?.rank?.trim() : "N/A";
@@ -177,9 +167,8 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
     if (busImageSrc) return;
     console.debug("[bus] image missing", {
       raw: player.bus,
-      normalized: busLookupKey,
     });
-  }, [busImageSrc, busLookupKey, player?.bus]);
+  }, [busImageSrc, player?.bus]);
 
   const rootClassName =
     theme === "light" ? "live-player-menu live-player-menu--light" : "live-player-menu live-player-menu--dark";

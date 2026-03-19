@@ -7,6 +7,7 @@ import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
 import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
+import LiveBusMenu from "./components/LiveBusMenu";
 import StopSelectMenu, { type StopSelectBusSelection } from "./components/StopSelectMenu";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { useRouteRun } from "./hooks/useRouteRun";
@@ -502,6 +503,18 @@ const DashboardPage: React.FC = () => {
     [currentServerId, selectPlayer]
   );
 
+  const handleSelectBusPlayer = useCallback(
+    (userId: number, serverId: string) => {
+      if (serverId !== currentServerId) {
+        setSelectedServerId(serverId);
+      }
+      selectPlayer("list", userId, serverId);
+      setPanelMode("player");
+      setCenterOnPlayerNonce((current) => current + 1);
+    },
+    [currentServerId, selectPlayer]
+  );
+
   useEffect(() => {
     setActiveRouteRunId(null);
     setSelectedRouteRunId(null);
@@ -554,7 +567,9 @@ const DashboardPage: React.FC = () => {
           ? "Servers & Players"
           : panelMode === "player"
             ? "Live Player Menu"
-            : "Stop Select"
+            : panelMode === "buses"
+              ? "Live Bus Menu"
+              : "Stop Select"
       }
       panelModeRow={<PanelModeRow mode={panelMode} setMode={setPanelMode} />}
       drawerOpen
@@ -653,6 +668,11 @@ const DashboardPage: React.FC = () => {
               onSelectRouteRun={handleSelectRouteRun}
               onBackToCurrentRun={handleBackToCurrentRun}
               onClose={handleClearSelectedPlayer}
+            />
+          ) : panelMode === "buses" ? (
+            <LiveBusMenu
+              servers={servers}
+              onSelectPlayer={handleSelectBusPlayer}
             />
           ) : (
             <StopSelectMenu
