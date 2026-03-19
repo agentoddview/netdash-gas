@@ -175,13 +175,16 @@ const DashboardPage: React.FC = () => {
   );
   const initPlayerParam = searchParams.get("player");
   const initPlayerId = initPlayerParam ? Number(initPlayerParam) : null;
+  const initStopParam = searchParams.get("stop");
   const [panelMode, setPanelMode] = useState<PanelMode>(
-    Number.isFinite(initPlayerId) ? "player" : "servers"
+    initStopParam ? "stops" : Number.isFinite(initPlayerId) ? "player" : "servers"
   );
   const [selected, setSelected] = useState<DashboardSelection | null>(
-    Number.isFinite(initPlayerId) && initPlayerId !== null
-      ? { kind: "player", userId: initPlayerId, serverId: searchParams.get("server") }
-      : null
+    initStopParam
+      ? { kind: "stop", stopName: initStopParam }
+      : Number.isFinite(initPlayerId) && initPlayerId !== null
+        ? { kind: "player", userId: initPlayerId, serverId: searchParams.get("server") }
+        : null
   );
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
@@ -195,10 +198,11 @@ const DashboardPage: React.FC = () => {
   useEffect(() => {
     if (urlParamsConsumedRef.current) return;
     urlParamsConsumedRef.current = true;
-    if (searchParams.has("server") || searchParams.has("player")) {
+    if (searchParams.has("server") || searchParams.has("player") || searchParams.has("stop")) {
       const next = new URLSearchParams(searchParams);
       next.delete("server");
       next.delete("player");
+      next.delete("stop");
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams]);
