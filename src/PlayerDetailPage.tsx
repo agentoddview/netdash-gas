@@ -20,7 +20,6 @@ import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog
 import { buildJoinUrl } from "./utils/joinUrl";
 import { groupRankLabel, nameColorForPlayer } from "./utils/nameColor";
 import { prettifyBusName, getBusImageSrc } from "./utils/busImages";
-import { shortenServerId } from "./dashboard";
 import { computeStopColorsFromLiveStops } from "./map/stopProgress";
 import { getFallbackOrderedStopsForRoute } from "./map/routeStopOrdering";
 import {
@@ -294,16 +293,29 @@ const playerDetailStyles = `
     font-size: 12px;
   }
 
-  .live-stats-row {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin: 12px 0;
+  .live-session-grid {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 8px;
   }
 
-  .live-stats-row .live-session-tile {
-    flex: 1 1 120px;
-    min-width: 100px;
+  @media (max-width: 900px) {
+    .live-session-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .live-session-left {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .live-stats-compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .live-session-bus-hero {
@@ -1001,7 +1013,6 @@ const PlayerDetailPage: React.FC = () => {
         const roleVal = lp?.team?.trim() || data.currentStats.role || "Unknown";
         const rankVal = lp?.rank?.trim() || String(data.groupRank);
         const serviceStatus = typeof lp?.freedriveEnabled === "boolean" ? (lp.freedriveEnabled ? "Freedrive" : "on-duty") : "N/A";
-        const serverLabel = shortenServerId(data.currentServer?.id ?? "");
 
         const orderedStops: string[] =
           (lp?.orderedRouteStops as string[] | null | undefined) ??
@@ -1033,120 +1044,120 @@ const PlayerDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {isBusOperator && (
-            <div className="live-session-bus-hero" style={{ maxWidth: 400 }}>
-              {busImgSrc ? (
-                <img src={busImgSrc} alt={busLabel} />
-              ) : (
-                <div className="live-session-bus-hero-empty">No bus image</div>
+          <div className={isBusOperator ? "live-session-grid" : ""}>
+            <div className="live-session-left">
+              {isBusOperator && (
+                <div className="live-session-bus-hero">
+                  {busImgSrc ? (
+                    <img src={busImgSrc} alt={busLabel} />
+                  ) : (
+                    <div className="live-session-bus-hero-empty">No bus image</div>
+                  )}
+                  <div className="live-session-bus-watermark">{busLabel}</div>
+                </div>
               )}
-              <div className="live-session-bus-watermark">{busLabel}</div>
-            </div>
-          )}
 
-          <div className="live-stats-row">
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Server</p>
-              <p className="live-session-tile-value">{serverLabel}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Role / Rank</p>
-              <p className="live-session-tile-value">{roleVal}</p>
-              <p className="live-session-tile-subtle">Rank {rankVal}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Cash</p>
-              <p className="live-session-tile-value">{cashVal === null ? "N/A" : formatNumber(cashVal)}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Speed</p>
-              <p className="live-session-tile-value">{speedVal === null ? "N/A" : `${Math.round(speedVal)} mph`}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Miles</p>
-              <p className="live-session-tile-value">{milesVal === null ? "N/A" : milesVal.toFixed(2)}</p>
-            </div>
-            {isBusOperator && (
-              <>
+              <div className="live-stats-compact">
                 <div className="live-session-tile">
-                  <p className="live-session-tile-label">Route</p>
-                  <p className="live-session-tile-value">{routeVal}</p>
-                  <p className="live-session-tile-subtle">Status: {serviceStatus}</p>
+                  <p className="live-session-tile-label">Role / Rank</p>
+                  <p className="live-session-tile-value">{roleVal}</p>
+                  <p className="live-session-tile-subtle">Rank {rankVal}</p>
                 </div>
                 <div className="live-session-tile">
-                  <p className="live-session-tile-label">Vehicle</p>
-                  <p className="live-session-tile-value">{vehicleVal}</p>
-                  <p className="live-session-tile-subtle">{busLabel}</p>
+                  <p className="live-session-tile-label">Cash</p>
+                  <p className="live-session-tile-value">{cashVal === null ? "N/A" : formatNumber(cashVal)}</p>
                 </div>
                 <div className="live-session-tile">
-                  <p className="live-session-tile-label">Current Stop</p>
-                  <p className="live-session-tile-value">{currentStopName || "N/A"}</p>
+                  <p className="live-session-tile-label">Speed</p>
+                  <p className="live-session-tile-value">{speedVal === null ? "N/A" : `${Math.round(speedVal)} mph`}</p>
                 </div>
                 <div className="live-session-tile">
-                  <p className="live-session-tile-label">Next Stop</p>
-                  <p className="live-session-tile-value">{nextStopName || "N/A"}</p>
+                  <p className="live-session-tile-label">Miles</p>
+                  <p className="live-session-tile-value">{milesVal === null ? "N/A" : milesVal.toFixed(2)}</p>
                 </div>
-              </>
-            )}
-          </div>
-
-          {isBusOperator && (
-            <>
-              <div className="route-runs-toolbar">
-                <div className="route-runs-header">
-                  <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
-                  {selectedRouteRunId !== null &&
-                  (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
-                    activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
-                    <button
-                      type="button"
-                      className="cash-page-btn"
-                      onClick={() => {
-                        setActiveRouteRunId(currentRunSelection.activeRouteRunId);
-                        setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
-                      }}
-                    >
-                      Back to Current Run
-                    </button>
-                  ) : null}
-                </div>
-                {routeRunsQuery.isLoading ? (
-                  <p className="route-runs-muted">Loading route runs...</p>
-                ) : null}
-                {routeRunsQuery.error ? (
-                  <p className="route-runs-muted">Unable to load route runs.</p>
-                ) : null}
-                {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
-                  <select
-                    className="route-runs-select"
-                    value={selectedRouteRunId ?? ""}
-                    onChange={(event) => {
-                      const next = event.target.value.trim();
-                      if (next.length === 0) {
-                        setActiveRouteRunId(currentRunSelection.activeRouteRunId);
-                        setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
-                        return;
-                      }
-                      setActiveRouteRunId(next);
-                      setSelectedRouteRunId(next);
-                    }}
-                  >
-                    <option value="">No Run Selected</option>
-                    {filteredRouteRuns.map((run) => (
-                      <option key={run.id} value={run.id}>
-                        {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
-                      </option>
-                    ))}
-                  </select>
+                {isBusOperator && (
+                  <>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Route</p>
+                      <p className="live-session-tile-value">{routeVal}</p>
+                      <p className="live-session-tile-subtle">{serviceStatus}</p>
+                    </div>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Vehicle</p>
+                      <p className="live-session-tile-value">{vehicleVal}</p>
+                      <p className="live-session-tile-subtle">{busLabel}</p>
+                    </div>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Current Stop</p>
+                      <p className="live-session-tile-value">{currentStopName || "N/A"}</p>
+                    </div>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Next Stop</p>
+                      <p className="live-session-tile-value">{nextStopName || "N/A"}</p>
+                    </div>
+                  </>
                 )}
-                {!routeRunsQuery.isLoading &&
-                !routeRunsQuery.error &&
-                filteredRouteRuns.length === 0 ? (
-                  <p className="route-runs-muted">No route runs in the last 24 hours.</p>
-                ) : null}
               </div>
 
-              <div className="route-timeline-col" style={{ marginTop: 12 }}>
+              {isBusOperator && (
+                <div className="route-runs-toolbar" style={{ margin: 0 }}>
+                  <div className="route-runs-header">
+                    <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
+                    {selectedRouteRunId !== null &&
+                    (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
+                      activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
+                      <button
+                        type="button"
+                        className="cash-page-btn"
+                        onClick={() => {
+                          setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                          setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                        }}
+                      >
+                        Back to Current Run
+                      </button>
+                    ) : null}
+                  </div>
+                  {routeRunsQuery.isLoading ? (
+                    <p className="route-runs-muted">Loading route runs...</p>
+                  ) : null}
+                  {routeRunsQuery.error ? (
+                    <p className="route-runs-muted">Unable to load route runs.</p>
+                  ) : null}
+                  {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
+                    <select
+                      className="route-runs-select"
+                      value={selectedRouteRunId ?? ""}
+                      onChange={(event) => {
+                        const next = event.target.value.trim();
+                        if (next.length === 0) {
+                          setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                          setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                          return;
+                        }
+                        setActiveRouteRunId(next);
+                        setSelectedRouteRunId(next);
+                      }}
+                    >
+                      <option value="">No Run Selected</option>
+                      {filteredRouteRuns.map((run) => (
+                        <option key={run.id} value={run.id}>
+                          {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {!routeRunsQuery.isLoading &&
+                  !routeRunsQuery.error &&
+                  filteredRouteRuns.length === 0 ? (
+                    <p className="route-runs-muted">No route runs in the last 24 hours.</p>
+                  ) : null}
+                </div>
+              )}
+            </div>
+
+            {isBusOperator && (
+              <div className="route-timeline-col">
                 <div className="route-timeline-header">
                   <div className="route-timeline-header-top">
                     {routeCode && (
@@ -1239,8 +1250,8 @@ const PlayerDetailPage: React.FC = () => {
                   </div>
                 )}
               </div>
-            </>
-          )}
+            )}
+          </div>
         </section>
         );
       })()}
