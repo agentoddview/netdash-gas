@@ -212,6 +212,9 @@ const DashboardPage: React.FC = () => {
       const nextUserId =
         typeof valueOrUpdater === "function" ? valueOrUpdater(selectedPlayerId) : valueOrUpdater;
       selectPlayer("map", nextUserId, selectedServerId);
+      if (nextUserId !== null) {
+        setPanelMode("player");
+      }
     },
     [selectPlayer, selectedPlayerId, selectedServerId]
   );
