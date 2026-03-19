@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { globalStyles, shortenServerId, getJoinUrl } from "./dashboard";
 import type { Server, Player, GameState } from "./dashboard";
@@ -29,6 +30,7 @@ const ServersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const navigate = useNavigate();
   const { user } = useAuth();
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -113,6 +115,15 @@ const ServersPage: React.FC = () => {
                 <div
                   key={server.serverId}
                   className="server-card-grid"
+                  style={{ cursor: "pointer" }}
+                  onClick={() => navigate(`/?server=${encodeURIComponent(server.serverId)}`)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      navigate(`/?server=${encodeURIComponent(server.serverId)}`);
+                    }
+                  }}
                 >
                   <div className="server-card-grid-header">
                     <div>
