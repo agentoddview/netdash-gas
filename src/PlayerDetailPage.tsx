@@ -680,7 +680,7 @@ const PlayerDetailPage: React.FC = () => {
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [showAllEntitlements, setShowAllEntitlements] = useState(false);
   const [cashPage, setCashPage] = useState(1);
-  const [cashPageSize, setCashPageSize] = useState(50);
+  const [cashPageSize, setCashPageSize] = useState(10);
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
   const defaultRunSelectionRef = useRef<string | null>(null);
@@ -1370,14 +1370,12 @@ const PlayerDetailPage: React.FC = () => {
       </section>
 
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <p className="muted small">Ownership</p>
             <h3 style={{ margin: 0 }}>Buses & Wraps</h3>
             <p className="muted">Entitlements grouped by bus model.</p>
           </div>
-        </div>
-        <div className="entitlement-toolbar">
           <label className="entitlement-toggle">
             <input
               type="checkbox"
