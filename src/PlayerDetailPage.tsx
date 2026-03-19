@@ -721,7 +721,12 @@ const PlayerDetailPage: React.FC = () => {
                 {isOnline && data.currentServer?.id && (
                   <button
                     className="view-map"
-                    onClick={() => navigate(`/servers/${data.currentServer?.id}`)}
+                    onClick={() => {
+                      const params = new URLSearchParams();
+                      params.set("server", data.currentServer!.id);
+                      params.set("player", String(data.robloxUserId));
+                      navigate(`/?${params.toString()}`);
+                    }}
                   >
                     View server
                   </button>

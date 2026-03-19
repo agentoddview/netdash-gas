@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import DashboardPage from "./dashboard";
 import SettingsPage from "./SettingsPage";
 import ServersPage from "./ServersPage";
-import ServerDetailPage from "./ServerDetailPage";
+import ServerDetailRedirect from "./ServerDetailRedirect";
 import AuthGate from "./AuthGate";
 import { ThemeProvider } from "./ThemeContext";
 import AdminUsersPage from "./AdminUsersPage";
@@ -22,7 +22,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/servers" element={<ServersPage />} />
-            <Route path="/servers/:serverId" element={<ServerDetailPage />} />
+            <Route path="/servers/:serverId" element={<ServerDetailRedirect />} />
             <Route path="/players" element={<PlayersPage />} />
             <Route path="/players/:robloxUserId" element={<PlayerDetailPage />} />
             <Route path="/statistics" element={<StatisticsPage />} />

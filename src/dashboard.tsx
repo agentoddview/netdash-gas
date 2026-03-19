@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import "./dashboardLayout.css";
 import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap, { type StopOverlayContext } from "./LiveMap";
@@ -163,15 +163,26 @@ export const getStaffHighlight = (rank?: string | null): { color?: string; icon?
 
 const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, logout, unlinkDiscord, unlinkRoblox } = useAuth();
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [playersState, setPlayersState] = useState<PlayersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
-  const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
-  const [panelMode, setPanelMode] = useState<PanelMode>("servers");
-  const [selected, setSelected] = useState<DashboardSelection | null>(null);
+  const [selectedServerId, setSelectedServerId] = useState<string | null>(
+    searchParams.get("server")
+  );
+  const initPlayerParam = searchParams.get("player");
+  const initPlayerId = initPlayerParam ? Number(initPlayerParam) : null;
+  const [panelMode, setPanelMode] = useState<PanelMode>(
+    Number.isFinite(initPlayerId) ? "player" : "servers"
+  );
+  const [selected, setSelected] = useState<DashboardSelection | null>(
+    Number.isFinite(initPlayerId) && initPlayerId !== null
+      ? { kind: "player", userId: initPlayerId, serverId: searchParams.get("server") }
+      : null
+  );
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
   const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
@@ -180,6 +191,17 @@ const DashboardPage: React.FC = () => {
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const urlParamsConsumedRef = useRef(false);
+  useEffect(() => {
+    if (urlParamsConsumedRef.current) return;
+    urlParamsConsumedRef.current = true;
+    if (searchParams.has("server") || searchParams.has("player")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("server");
+      next.delete("player");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const selectedPlayerId = selected?.kind === "player" ? selected.userId : null;
   const selectedStopName = selected?.kind === "stop" ? selected.stopName : null;
   const selectPlayer = useCallback(
