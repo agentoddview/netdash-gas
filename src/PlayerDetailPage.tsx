@@ -20,6 +20,8 @@ import { useRouteRuns } from "./hooks/useRouteRuns";
 import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog";
 import { buildJoinUrl } from "./utils/joinUrl";
 import { groupRankLabel, nameColorForPlayer } from "./utils/nameColor";
+import { prettifyBusName, getBusImageSrc } from "./utils/busImages";
+import { shortenServerId } from "./dashboard";
 import {
   Line,
   LineChart,
@@ -290,6 +292,147 @@ const playerDetailStyles = `
     color: var(--muted);
     font-size: 12px;
   }
+
+  .live-session-layout {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 16px;
+    min-height: 500px;
+  }
+
+  @media (max-width: 900px) {
+    .live-session-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .live-session-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .live-session-sidebar::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  .live-session-sidebar::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.35);
+  }
+
+  .live-session-bus-hero {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    flex-shrink: 0;
+  }
+
+  .live-session-bus-hero img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .live-session-bus-hero-empty {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .live-session-bus-watermark {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 20px);
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(10, 16, 30, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .live-session-tile-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .live-session-tile {
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    padding: 10px;
+  }
+
+  .live-session-tile-label {
+    margin: 0;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .live-session-tile-value {
+    margin: 3px 0 0;
+    font-size: 14px;
+    font-weight: 700;
+    word-break: break-word;
+  }
+
+  .live-session-tile-subtle {
+    margin: 3px 0 0;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .live-session-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .live-session-badge {
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 11px;
+  }
+
+  .live-session-map-col {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .live-session-map-col .map-wrapper {
+    flex: 1;
+    min-height: 400px;
+  }
 `;
 
 const formatPlayTime = (totalSeconds: number) => {
@@ -443,6 +586,11 @@ const PlayerDetailPage: React.FC = () => {
       (server.players || []).some((p) => p.userId === playerId)
     );
   }, [livePlayers, playerId]);
+
+  const livePlayer = useMemo(() => {
+    if (!liveServerForPlayer) return null;
+    return (liveServerForPlayer.players || []).find((p) => p.userId === playerId) ?? null;
+  }, [liveServerForPlayer, playerId]);
 
   const mapServers: Server[] = useMemo(() => {
     if (liveServerForPlayer) {
@@ -989,7 +1137,32 @@ const PlayerDetailPage: React.FC = () => {
         )}
       </section>
 
-      {isOnline && data.currentStats && (
+      {isOnline && data.currentStats && (() => {
+        const lp = livePlayer;
+        const busRaw = lp?.bus ?? null;
+        const prettyBus = prettifyBusName(busRaw)?.replace(/^bus\s+/i, "") ?? null;
+        const busImgSrc = getBusImageSrc(busRaw);
+        const busLabel = prettyBus ?? "Unknown Bus";
+        const vehicleVal = lp?.vehicle == null || lp.vehicle === "" ? "N/A" : String(lp.vehicle);
+        const routeVal = lp?.routeCode?.trim() || data.currentStats.role === "Bus Operator" ? (lp?.routeCode?.trim() || "N/A") : "N/A";
+        const currentStop = lp?.currentStopCode?.trim() || "N/A";
+        const nextStop = lp?.nextStop?.trim() || "N/A";
+        const speedVal = typeof lp?.speed === "number" ? lp.speed : typeof lp?.speedMph === "number" ? lp.speedMph : null;
+        const milesVal = typeof lp?.gameMiles === "number" ? lp.gameMiles : typeof lp?.miles === "number" ? lp.miles : typeof data.currentStats.miles === "number" ? data.currentStats.miles : null;
+        const cashVal = lp?.cash ?? data.currentStats.cash ?? null;
+        const roleVal = lp?.team?.trim() || data.currentStats.role || "Unknown";
+        const rankVal = lp?.rank?.trim() || String(data.groupRank);
+        const serviceStatus = typeof lp?.freedriveEnabled === "boolean" ? (lp.freedriveEnabled ? "Freedrive" : "on-duty") : "N/A";
+        const serverLabel = shortenServerId(data.currentServer?.id ?? "");
+        const mapX = lp?.position?.mapX;
+        const mapY = lp?.position?.mapY;
+        const worldX = lp?.position?.worldX;
+        const worldZ = lp?.position?.worldZ;
+        const hasPos = typeof mapX === "number" && typeof mapY === "number";
+        const fmtPct = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)}%` : "N/A";
+        const fmtCoord = (v: number | null | undefined) => typeof v === "number" && Number.isFinite(v) ? v.toFixed(1) : "N/A";
+
+        return (
         <section className="panel map-panel">
           <div className="panel-header">
             <div>
@@ -997,89 +1170,141 @@ const PlayerDetailPage: React.FC = () => {
               <h3 style={{ margin: 0 }}>{data.currentServer?.name || data.currentServer?.id || "-"}</h3>
             </div>
           </div>
-          <div className="role-grid">
-            <div className="role-card">
-              <p className="muted small">Role</p>
-              <h3>{data.currentStats.role || "Unknown"}</h3>
-            </div>
-            <div className="role-card">
-              <p className="muted small">Cash</p>
-              <h3>{formatNumber(data.currentStats.cash)}</h3>
-            </div>
-            <div className="role-card">
-              <p className="muted small">Miles</p>
-              <h3>{formatNumber(data.currentStats.miles)}</h3>
-            </div>
-          </div>
-          <div className="route-runs-toolbar">
-            <div className="route-runs-header">
-              <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
-              {selectedRouteRunId !== null &&
-              (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
-                activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
-                <button
-                  type="button"
-                  className="cash-page-btn"
-                  onClick={() => {
-                    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
-                    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
-                  }}
-                >
-                  Back to Current Run
-                </button>
-              ) : null}
-            </div>
-            {routeRunsQuery.isLoading ? (
-              <p className="route-runs-muted">Loading route runs...</p>
-            ) : null}
-            {routeRunsQuery.error ? (
-              <p className="route-runs-muted">Unable to load route runs.</p>
-            ) : null}
-            {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
-              <select
-                className="route-runs-select"
-                value={selectedRouteRunId ?? ""}
-                onChange={(event) => {
-                  const next = event.target.value.trim();
-                  if (next.length === 0) {
-                    setActiveRouteRunId(currentRunSelection.activeRouteRunId);
-                    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
-                    return;
-                  }
-                  setActiveRouteRunId(next);
-                  setSelectedRouteRunId(next);
-                }}
-              >
-                <option value="">No Run Selected</option>
-                {filteredRouteRuns.map((run) => (
-                  <option key={run.id} value={run.id}>
-                    {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
-                  </option>
-                ))}
-              </select>
-            )}
-            {!routeRunsQuery.isLoading &&
-            !routeRunsQuery.error &&
-            filteredRouteRuns.length === 0 ? (
-              <p className="route-runs-muted">No route runs in the last 24 hours.</p>
-            ) : null}
-          </div>
 
-          {mapServers.length > 0 ? (
-            <LiveMap
-              servers={mapServers}
-              selectedServerId={selectedServerId}
-              highlightedPlayerId={playerId}
-              activeRouteRunId={activeRouteRunId}
-              stopOverlayContext={stopOverlayContext}
-              onSelect={(id) => setSelectedServerId(id)}
-              formatServerId={(id) => data.currentServer?.name || id}
-            />
-          ) : (
-            <p className="muted">No map data available for this player.</p>
-          )}
+          <div className="live-session-layout">
+            <div className="live-session-sidebar">
+              <div className="live-session-bus-hero">
+                {busImgSrc ? (
+                  <img src={busImgSrc} alt={busLabel} />
+                ) : (
+                  <div className="live-session-bus-hero-empty">No bus image</div>
+                )}
+                <div className="live-session-bus-watermark">{busLabel}</div>
+              </div>
+
+              <div className="live-session-badges">
+                <span className="live-session-badge">Server {serverLabel}</span>
+                <span className="live-session-badge">Current Stop: {currentStop}</span>
+                <span className="live-session-badge">Next: {nextStop}</span>
+              </div>
+
+              <div className="live-session-tile-grid">
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Route</p>
+                  <p className="live-session-tile-value">{routeVal}</p>
+                  <p className="live-session-tile-subtle">Status: {serviceStatus}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Vehicle / Bus</p>
+                  <p className="live-session-tile-value">{busLabel}</p>
+                  <p className="live-session-tile-subtle">Vehicle {vehicleVal}</p>
+                </div>
+              </div>
+
+              <div className="live-session-tile-grid">
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Speed</p>
+                  <p className="live-session-tile-value">{speedVal === null ? "N/A" : `${Math.round(speedVal)} mph`}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Miles</p>
+                  <p className="live-session-tile-value">{milesVal === null ? "N/A" : milesVal.toFixed(2)}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Cash</p>
+                  <p className="live-session-tile-value">{cashVal === null ? "N/A" : formatNumber(cashVal)}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Role / Rank</p>
+                  <p className="live-session-tile-value">{roleVal}</p>
+                  <p className="live-session-tile-subtle">Rank {rankVal}</p>
+                </div>
+              </div>
+
+              {hasPos && (
+                <div className="live-session-tile" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div>
+                    <p className="live-session-tile-label">Bus Position</p>
+                    <p style={{ margin: "4px 0 0", fontSize: 12 }}>Map: {fmtPct(mapX)} / {fmtPct(mapY)}</p>
+                    <p style={{ margin: "2px 0 0", fontSize: 12 }}>World: {fmtCoord(worldX)}, {fmtCoord(worldZ)}</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="route-runs-toolbar" style={{ margin: 0 }}>
+                <div className="route-runs-header">
+                  <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
+                  {selectedRouteRunId !== null &&
+                  (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
+                    activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
+                    <button
+                      type="button"
+                      className="cash-page-btn"
+                      onClick={() => {
+                        setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                        setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                      }}
+                    >
+                      Back to Current Run
+                    </button>
+                  ) : null}
+                </div>
+                {routeRunsQuery.isLoading ? (
+                  <p className="route-runs-muted">Loading route runs...</p>
+                ) : null}
+                {routeRunsQuery.error ? (
+                  <p className="route-runs-muted">Unable to load route runs.</p>
+                ) : null}
+                {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
+                  <select
+                    className="route-runs-select"
+                    value={selectedRouteRunId ?? ""}
+                    onChange={(event) => {
+                      const next = event.target.value.trim();
+                      if (next.length === 0) {
+                        setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                        setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                        return;
+                      }
+                      setActiveRouteRunId(next);
+                      setSelectedRouteRunId(next);
+                    }}
+                  >
+                    <option value="">No Run Selected</option>
+                    {filteredRouteRuns.map((run) => (
+                      <option key={run.id} value={run.id}>
+                        {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!routeRunsQuery.isLoading &&
+                !routeRunsQuery.error &&
+                filteredRouteRuns.length === 0 ? (
+                  <p className="route-runs-muted">No route runs in the last 24 hours.</p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="live-session-map-col">
+              {mapServers.length > 0 ? (
+                <LiveMap
+                  servers={mapServers}
+                  selectedServerId={selectedServerId}
+                  highlightedPlayerId={playerId}
+                  activeRouteRunId={activeRouteRunId}
+                  stopOverlayContext={stopOverlayContext}
+                  onSelect={(id) => setSelectedServerId(id)}
+                  formatServerId={(id) => data.currentServer?.name || id}
+                />
+              ) : (
+                <p className="muted">No map data available for this player.</p>
+              )}
+            </div>
+          </div>
         </section>
-      )}
+        );
+      })()}
     </AppShell>
   );
 };
