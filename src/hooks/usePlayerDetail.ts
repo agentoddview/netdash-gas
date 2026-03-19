@@ -33,7 +33,7 @@ export function usePlayerDetail(robloxUserId: string | number | undefined): {
   refetch: () => Promise<void>;
 } {
   const [data, setData] = useState<PlayerDetail | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchDetail = useCallback(
@@ -64,10 +64,10 @@ export function usePlayerDetail(robloxUserId: string | number | undefined): {
 
   useEffect(() => {
     if (robloxUserId == null) return;
-
-    void fetchDetail(robloxUserId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [robloxUserId]);
+    const controller = new AbortController();
+    void fetchDetail(robloxUserId, controller.signal);
+    return () => controller.abort();
+  }, [robloxUserId, fetchDetail]);
 
   const refetch = useCallback(async () => {
     if (robloxUserId == null) return;
