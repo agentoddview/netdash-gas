@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { Bus } from "lucide-react";
-import type { Player, Server } from "../dashboard";
+import type { Server } from "../dashboard";
 import { shortenServerId } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { prettifyBusName, getBusImageSrc } from "../utils/busImages";
