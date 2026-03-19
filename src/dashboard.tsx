@@ -432,6 +432,7 @@ const DashboardPage: React.FC = () => {
       ? `${currentRunServerId}:${currentRunUserId}`
       : null;
   const defaultRunSelectionRef = useRef<string | null>(null);
+  const prevCurrentRunIdRef = useRef<string | null | undefined>(undefined);
   const { data: currentRouteRun, isFetched: currentRouteRunFetched } = useCurrentRouteRun(
     currentRunServerId,
     currentRunUserId
@@ -505,6 +506,7 @@ const DashboardPage: React.FC = () => {
     setActiveRouteRunId(null);
     setSelectedRouteRunId(null);
     defaultRunSelectionRef.current = null;
+    prevCurrentRunIdRef.current = undefined;
   }, [currentRunContextKey]);
 
   useEffect(() => {
@@ -515,6 +517,17 @@ const DashboardPage: React.FC = () => {
     setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
     defaultRunSelectionRef.current = currentRunContextKey;
   }, [currentRouteRunFetched, currentRunContextKey, currentRunSelection]);
+
+  useEffect(() => {
+    if (!currentRunContextKey) return;
+    if (!currentRouteRunFetched) return;
+    const newRunId = currentRunSelection.activeRouteRunId;
+    const prevRunId = prevCurrentRunIdRef.current;
+    prevCurrentRunIdRef.current = newRunId;
+    if (prevRunId === undefined || prevRunId === newRunId) return;
+    setActiveRouteRunId(newRunId);
+    setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+  }, [currentRunContextKey, currentRouteRunFetched, currentRunSelection]);
 
   const handleSelectRouteRun = useCallback((runId: string) => {
     setActiveRouteRunId(runId);
