@@ -293,39 +293,29 @@ const playerDetailStyles = `
     font-size: 12px;
   }
 
-  .live-session-top {
-    display: flex;
+  .live-session-grid {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
     gap: 16px;
     margin-top: 8px;
-    align-items: stretch;
   }
 
-  @media (max-width: 700px) {
-    .live-session-top {
-      flex-direction: column;
-    }
-    .live-session-bus-hero {
-      width: 100% !important;
+  @media (max-width: 900px) {
+    .live-session-grid {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
-  .live-session-route-info {
-    flex: 1;
-    min-width: 0;
+  .live-session-left {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
 
-  .live-stats-row {
+  .live-stats-compact {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-top: 10px;
-  }
-
-  .live-session-bottom {
-    margin-top: 12px;
   }
 
   .live-session-bus-hero {
@@ -1054,18 +1044,120 @@ const PlayerDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* ── Top band: bus image + route info ── */}
-          {isBusOperator && (
-            <div className="live-session-top">
-              <div className="live-session-bus-hero" style={{ width: 260 }}>
-                {busImgSrc ? (
-                  <img src={busImgSrc} alt={busLabel} />
-                ) : (
-                  <div className="live-session-bus-hero-empty">No bus image</div>
+          <div className={isBusOperator ? "live-session-grid" : ""}>
+            <div className="live-session-left">
+              {isBusOperator && (
+                <div className="live-session-bus-hero">
+                  {busImgSrc ? (
+                    <img src={busImgSrc} alt={busLabel} />
+                  ) : (
+                    <div className="live-session-bus-hero-empty">No bus image</div>
+                  )}
+                  <div className="live-session-bus-watermark">{busLabel}</div>
+                </div>
+              )}
+
+              <div className="live-stats-compact">
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Role / Rank</p>
+                  <p className="live-session-tile-value">{roleVal}</p>
+                  <p className="live-session-tile-subtle">Rank {rankVal}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Cash</p>
+                  <p className="live-session-tile-value">{cashVal === null ? "N/A" : formatNumber(cashVal)}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Speed</p>
+                  <p className="live-session-tile-value">{speedVal === null ? "N/A" : `${Math.round(speedVal)} mph`}</p>
+                </div>
+                <div className="live-session-tile">
+                  <p className="live-session-tile-label">Miles</p>
+                  <p className="live-session-tile-value">{milesVal === null ? "N/A" : milesVal.toFixed(2)}</p>
+                </div>
+                {isBusOperator && (
+                  <>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Route</p>
+                      <p className="live-session-tile-value">{routeVal}</p>
+                      <p className="live-session-tile-subtle">{serviceStatus}</p>
+                    </div>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Vehicle</p>
+                      <p className="live-session-tile-value">{vehicleVal}</p>
+                      <p className="live-session-tile-subtle">{busLabel}</p>
+                    </div>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Current Stop</p>
+                      <p className="live-session-tile-value">{currentStopName || "N/A"}</p>
+                    </div>
+                    <div className="live-session-tile">
+                      <p className="live-session-tile-label">Next Stop</p>
+                      <p className="live-session-tile-value">{nextStopName || "N/A"}</p>
+                    </div>
+                  </>
                 )}
-                <div className="live-session-bus-watermark">{busLabel}</div>
               </div>
-              <div className="live-session-route-info">
+
+              {isBusOperator && (
+                <div className="route-runs-toolbar" style={{ margin: 0 }}>
+                  <div className="route-runs-header">
+                    <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
+                    {selectedRouteRunId !== null &&
+                    (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
+                      activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
+                      <button
+                        type="button"
+                        className="cash-page-btn"
+                        onClick={() => {
+                          setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                          setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                        }}
+                      >
+                        Back to Current Run
+                      </button>
+                    ) : null}
+                  </div>
+                  {routeRunsQuery.isLoading ? (
+                    <p className="route-runs-muted">Loading route runs...</p>
+                  ) : null}
+                  {routeRunsQuery.error ? (
+                    <p className="route-runs-muted">Unable to load route runs.</p>
+                  ) : null}
+                  {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
+                    <select
+                      className="route-runs-select"
+                      value={selectedRouteRunId ?? ""}
+                      onChange={(event) => {
+                        const next = event.target.value.trim();
+                        if (next.length === 0) {
+                          setActiveRouteRunId(currentRunSelection.activeRouteRunId);
+                          setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
+                          return;
+                        }
+                        setActiveRouteRunId(next);
+                        setSelectedRouteRunId(next);
+                      }}
+                    >
+                      <option value="">No Run Selected</option>
+                      {filteredRouteRuns.map((run) => (
+                        <option key={run.id} value={run.id}>
+                          {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {!routeRunsQuery.isLoading &&
+                  !routeRunsQuery.error &&
+                  filteredRouteRuns.length === 0 ? (
+                    <p className="route-runs-muted">No route runs in the last 24 hours.</p>
+                  ) : null}
+                </div>
+              )}
+            </div>
+
+            {isBusOperator && (
+              <div className="route-timeline-col">
                 <div className="route-timeline-header">
                   <div className="route-timeline-header-top">
                     {routeCode && (
@@ -1107,164 +1199,59 @@ const PlayerDetailPage: React.FC = () => {
                     The next stop is {nextStopName}.
                   </div>
                 ) : null}
-              </div>
-            </div>
-          )}
 
-          {/* ── Stats tiles row ── */}
-          <div className="live-stats-row">
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Role / Rank</p>
-              <p className="live-session-tile-value">{roleVal}</p>
-              <p className="live-session-tile-subtle">Rank {rankVal}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Cash</p>
-              <p className="live-session-tile-value">{cashVal === null ? "N/A" : formatNumber(cashVal)}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Speed</p>
-              <p className="live-session-tile-value">{speedVal === null ? "N/A" : `${Math.round(speedVal)} mph`}</p>
-            </div>
-            <div className="live-session-tile">
-              <p className="live-session-tile-label">Miles</p>
-              <p className="live-session-tile-value">{milesVal === null ? "N/A" : milesVal.toFixed(2)}</p>
-            </div>
-            {isBusOperator && (
-              <>
-                <div className="live-session-tile">
-                  <p className="live-session-tile-label">Route</p>
-                  <p className="live-session-tile-value">{routeVal}</p>
-                  <p className="live-session-tile-subtle">{serviceStatus}</p>
-                </div>
-                <div className="live-session-tile">
-                  <p className="live-session-tile-label">Vehicle</p>
-                  <p className="live-session-tile-value">{vehicleVal}</p>
-                  <p className="live-session-tile-subtle">{busLabel}</p>
-                </div>
-                <div className="live-session-tile">
-                  <p className="live-session-tile-label">Current Stop</p>
-                  <p className="live-session-tile-value">{currentStopName || "N/A"}</p>
-                </div>
-                <div className="live-session-tile">
-                  <p className="live-session-tile-label">Next Stop</p>
-                  <p className="live-session-tile-value">{nextStopName || "N/A"}</p>
-                </div>
-              </>
+                {orderedStops.length > 0 ? (
+                  <div className="route-timeline-list">
+                    {orderedStops.map((stop, idx) => {
+                      const color = stopColors.colors[idx] ?? "grey";
+                      const prevColor = idx > 0 ? (stopColors.colors[idx - 1] ?? "grey") : color;
+                      const nextColor = idx < orderedStops.length - 1 ? (stopColors.colors[idx + 1] ?? "grey") : color;
+                      const topLineColor = idx === 0 ? "transparent" : (prevColor === "green" && color === "green" ? "green" : prevColor === "green" && color !== "green" ? "orange" : color === "green" ? "green" : "grey");
+                      const bottomLineColor = idx === orderedStops.length - 1 ? "transparent" : (color === "green" && nextColor === "green" ? "green" : color === "green" && nextColor !== "green" ? "orange" : "grey");
+                      const isCurrent = idx === stopColors.currentStopIndex;
+                      const isNext = idx === stopColors.nextStopIndex;
+
+                      return (
+                        <div
+                          key={`${stop}-${idx}`}
+                          className="route-timeline-stop"
+                          onClick={() => handleStopClick(stop)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") handleStopClick(stop); }}
+                        >
+                          <div className="route-timeline-line-col">
+                            <div
+                              className={`route-timeline-line-segment ${topLineColor === "transparent" ? "" : `route-timeline-line-${topLineColor}`}`}
+                              style={topLineColor === "transparent" ? { background: "transparent" } : undefined}
+                            />
+                            <div className={`route-timeline-dot route-timeline-dot-${color}`} />
+                            <div
+                              className={`route-timeline-line-segment ${bottomLineColor === "transparent" ? "" : `route-timeline-line-${bottomLineColor}`}`}
+                              style={bottomLineColor === "transparent" ? { background: "transparent" } : undefined}
+                            />
+                          </div>
+                          <span className={`route-timeline-stop-name route-timeline-stop-name-${color}`}>
+                            {stop}
+                          </span>
+                          {isCurrent && (
+                            <span className="route-timeline-stop-status" style={{ color: "#22c55e" }}>Current</span>
+                          )}
+                          {isNext && !isCurrent && (
+                            <span className="route-timeline-stop-status" style={{ color: "#fb923c" }}>Next</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="route-timeline-empty">
+                    No route stop data available.
+                  </div>
+                )}
+              </div>
             )}
           </div>
-
-          {/* ── Route runs ── */}
-          {isBusOperator && (
-            <div className="route-runs-toolbar" style={{ margin: 0, marginTop: 12 }}>
-              <div className="route-runs-header">
-                <p className="muted small" style={{ margin: 0 }}>Route Runs (Last 24h)</p>
-                {selectedRouteRunId !== null &&
-                (selectedRouteRunId !== currentRunSelection.selectedRouteRunId ||
-                  activeRouteRunId !== currentRunSelection.activeRouteRunId) ? (
-                  <button
-                    type="button"
-                    className="cash-page-btn"
-                    onClick={() => {
-                      setActiveRouteRunId(currentRunSelection.activeRouteRunId);
-                      setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
-                    }}
-                  >
-                    Back to Current Run
-                  </button>
-                ) : null}
-              </div>
-              {routeRunsQuery.isLoading ? (
-                <p className="route-runs-muted">Loading route runs...</p>
-              ) : null}
-              {routeRunsQuery.error ? (
-                <p className="route-runs-muted">Unable to load route runs.</p>
-              ) : null}
-              {!routeRunsQuery.isLoading && !routeRunsQuery.error && (
-                <select
-                  className="route-runs-select"
-                  value={selectedRouteRunId ?? ""}
-                  onChange={(event) => {
-                    const next = event.target.value.trim();
-                    if (next.length === 0) {
-                      setActiveRouteRunId(currentRunSelection.activeRouteRunId);
-                      setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
-                      return;
-                    }
-                    setActiveRouteRunId(next);
-                    setSelectedRouteRunId(next);
-                  }}
-                >
-                  <option value="">No Run Selected</option>
-                  {filteredRouteRuns.map((run) => (
-                    <option key={run.id} value={run.id}>
-                      {(run.route_code ?? "Unknown route").trim()} | {formatPlayTime(run.duration_s ?? 0)} | {run.vehicle ?? "Unknown vehicle"}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {!routeRunsQuery.isLoading &&
-              !routeRunsQuery.error &&
-              filteredRouteRuns.length === 0 ? (
-                <p className="route-runs-muted">No route runs in the last 24 hours.</p>
-              ) : null}
-            </div>
-          )}
-
-          {/* ── Route timeline stops ── */}
-          {isBusOperator && (
-            <div className="live-session-bottom">
-              {orderedStops.length > 0 ? (
-                <div className="route-timeline-list">
-                  {orderedStops.map((stop, idx) => {
-                    const color = stopColors.colors[idx] ?? "grey";
-                    const prevColor = idx > 0 ? (stopColors.colors[idx - 1] ?? "grey") : color;
-                    const nextColor = idx < orderedStops.length - 1 ? (stopColors.colors[idx + 1] ?? "grey") : color;
-                    const topLineColor = idx === 0 ? "transparent" : (prevColor === "green" && color === "green" ? "green" : prevColor === "green" && color !== "green" ? "orange" : color === "green" ? "green" : "grey");
-                    const bottomLineColor = idx === orderedStops.length - 1 ? "transparent" : (color === "green" && nextColor === "green" ? "green" : color === "green" && nextColor !== "green" ? "orange" : "grey");
-                    const isCurrent = idx === stopColors.currentStopIndex;
-                    const isNext = idx === stopColors.nextStopIndex;
-
-                    return (
-                      <div
-                        key={`${stop}-${idx}`}
-                        className="route-timeline-stop"
-                        onClick={() => handleStopClick(stop)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") handleStopClick(stop); }}
-                      >
-                        <div className="route-timeline-line-col">
-                          <div
-                            className={`route-timeline-line-segment ${topLineColor === "transparent" ? "" : `route-timeline-line-${topLineColor}`}`}
-                            style={topLineColor === "transparent" ? { background: "transparent" } : undefined}
-                          />
-                          <div className={`route-timeline-dot route-timeline-dot-${color}`} />
-                          <div
-                            className={`route-timeline-line-segment ${bottomLineColor === "transparent" ? "" : `route-timeline-line-${bottomLineColor}`}`}
-                            style={bottomLineColor === "transparent" ? { background: "transparent" } : undefined}
-                          />
-                        </div>
-                        <span className={`route-timeline-stop-name route-timeline-stop-name-${color}`}>
-                          {stop}
-                        </span>
-                        {isCurrent && (
-                          <span className="route-timeline-stop-status" style={{ color: "#22c55e" }}>Current</span>
-                        )}
-                        {isNext && !isCurrent && (
-                          <span className="route-timeline-stop-status" style={{ color: "#fb923c" }}>Next</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="route-timeline-empty">
-                  No route stop data available.
-                </div>
-              )}
-            </div>
-          )}
         </section>
         );
       })()}
