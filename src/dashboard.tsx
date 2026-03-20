@@ -693,6 +693,10 @@ const DashboardPage: React.FC = () => {
               onCenterOnMap={handleCenterSelectedPlayer}
               onSelectRouteRun={handleSelectRouteRun}
               onBackToCurrentRun={handleBackToCurrentRun}
+              onSelectStop={(stopName) => {
+                selectStop(stopName);
+                setPanelMode("stops");
+              }}
               onClose={handleClearSelectedPlayer}
             />
           ) : panelMode === "buses" ? (
