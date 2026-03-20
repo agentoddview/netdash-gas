@@ -1,7 +1,7 @@
 import React from "react";
 import { Bus, LayoutList, Search, UserRound } from "lucide-react";
 
-export type PanelMode = "servers" | "player" | "stops" | "buses";
+export type PanelMode = "servers" | "player" | "stops" | "buses" | "route";
 
 type PanelModeRowProps = {
   mode: PanelMode;

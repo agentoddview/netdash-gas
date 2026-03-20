@@ -4,8 +4,6 @@ import { Link } from "react-router-dom";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { shouldIncludeRunInRouteRunsList } from "../api/routeRuns";
-import { computeStopColorsFromLiveStops } from "../map/stopProgress";
-import { getFallbackOrderedStopsForRoute } from "../map/routeStopOrdering";
 import { useAvatar } from "../hooks/useAvatar";
 import { useRouteRuns } from "../hooks/useRouteRuns";
 import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
@@ -23,7 +21,7 @@ export type LivePlayerMenuProps = {
   onCenterOnMap?: () => void;
   onSelectRouteRun?: (runId: string) => void;
   onBackToCurrentRun?: () => void;
-  onSelectStop?: (stopName: string) => void;
+  onViewRoute?: () => void;
   onClose?: () => void;
 };
 
@@ -72,7 +70,7 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   onViewPage,
   onCenterOnMap,
   onSelectRouteRun,
-  onSelectStop,
+  onViewRoute,
   onBackToCurrentRun,
   onClose,
 }) => {
@@ -140,30 +138,6 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
       }),
     [player?.rank, player?.role]
   );
-
-  const orderedStops = useMemo<string[]>(() => {
-    if (!player) return [];
-    return (player.orderedRouteStops as string[] | null | undefined)
-      ?? getFallbackOrderedStopsForRoute(player.routeCode ?? "")
-      ?? [];
-  }, [player]);
-
-  const stopColors = useMemo(() => {
-    if (orderedStops.length === 0) return null;
-    return computeStopColorsFromLiveStops({
-      routeStops: orderedStops,
-      currentStop: player?.currentStopCode?.trim() || null,
-      nextStop: player?.nextStop?.trim() || null,
-    });
-  }, [orderedStops, player?.currentStopCode, player?.nextStop]);
-
-  const routeTitle = useMemo(() => {
-    if (orderedStops.length < 2) return null;
-    return `${orderedStops[0]} to ${orderedStops[orderedStops.length - 1]}`;
-  }, [orderedStops]);
-
-  const nextStopTrimmed = player?.nextStop?.trim() || null;
-  const isDeadhead = stopColors?.isDeadheading === true && !!nextStopTrimmed;
 
   const handleCopyLink = useCallback(async () => {
     if (!profilePath) return;
@@ -394,77 +368,6 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
                 </div>
               ) : null}
             </section>
-
-            {orderedStops.length > 0 && stopColors && (
-              <section className="live-player-menu__route-timeline" aria-label="Route timeline">
-                <div className="live-player-menu__rt-header">
-                  <div className="live-player-menu__rt-header-top">
-                    {routeCodeValue !== "N/A" && (
-                      <span className="live-player-menu__rt-badge">{routeCodeValue}</span>
-                    )}
-                    <p className="live-player-menu__rt-title">
-                      {routeTitle ?? "Route"}
-                    </p>
-                  </div>
-                </div>
-
-                {isDeadhead ? (
-                  <div className="live-player-menu__rt-next" style={{ background: "rgba(148, 163, 184, 0.08)", borderColor: "rgba(148, 163, 184, 0.2)" }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                    <span style={{ color: "#94a3b8" }}>Deadheading to {nextStopTrimmed}.</span>
-                  </div>
-                ) : nextStopTrimmed ? (
-                  <div className="live-player-menu__rt-next">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fb923c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                    <span>The next stop is {nextStopTrimmed}.</span>
-                  </div>
-                ) : null}
-
-                <div className="live-player-menu__rt-list">
-                  {orderedStops.map((stop, idx) => {
-                    const color = stopColors.colors[idx] ?? "grey";
-                    const prevColor = idx > 0 ? (stopColors.colors[idx - 1] ?? "grey") : color;
-                    const nextColor = idx < orderedStops.length - 1 ? (stopColors.colors[idx + 1] ?? "grey") : color;
-                    const topLineColor = idx === 0 ? "transparent" : (prevColor === "green" && color === "green" ? "green" : prevColor === "green" && color !== "green" ? "orange" : color === "green" ? "green" : "grey");
-                    const bottomLineColor = idx === orderedStops.length - 1 ? "transparent" : (color === "green" && nextColor === "green" ? "green" : color === "green" && nextColor !== "green" ? "orange" : "grey");
-                    const isCurrent = idx === stopColors.currentStopIndex;
-                    const isNext = idx === stopColors.nextStopIndex;
-
-                    return (
-                      <div
-                        key={`${stop}-${idx}`}
-                        className="live-player-menu__rt-stop"
-                        onClick={() => onSelectStop?.(stop)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onSelectStop?.(stop); }}
-                      >
-                        <div className="live-player-menu__rt-line-col">
-                          <div
-                            className={`live-player-menu__rt-line-seg ${topLineColor === "transparent" ? "" : `live-player-menu__rt-line-${topLineColor}`}`}
-                            style={topLineColor === "transparent" ? { background: "transparent" } : undefined}
-                          />
-                          <div className={`live-player-menu__rt-dot live-player-menu__rt-dot-${color}`} />
-                          <div
-                            className={`live-player-menu__rt-line-seg ${bottomLineColor === "transparent" ? "" : `live-player-menu__rt-line-${bottomLineColor}`}`}
-                            style={bottomLineColor === "transparent" ? { background: "transparent" } : undefined}
-                          />
-                        </div>
-                        <span className={`live-player-menu__rt-stop-name live-player-menu__rt-stop-name-${color}`}>
-                          {stop}
-                        </span>
-                        {isCurrent && (
-                          <span className="live-player-menu__rt-stop-status" style={{ color: "#22c55e" }}>Current</span>
-                        )}
-                        {isNext && !isCurrent && (
-                          <span className="live-player-menu__rt-stop-status" style={{ color: "#fb923c" }}>Next</span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
             </>
           )}
 
@@ -477,6 +380,15 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             >
               View Page
             </button>
+            {player && routeCodeValue !== "N/A" && onViewRoute && (
+              <button
+                type="button"
+                className="live-player-menu__view-btn live-player-menu__view-btn--route"
+                onClick={onViewRoute}
+              >
+                View Route
+              </button>
+            )}
           </footer>
         </div>
       </div>

@@ -8,6 +8,7 @@ import MapShell from "./components/MapShell";
 import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
 import LiveBusMenu from "./components/LiveBusMenu";
+import RouteTimelineMenu from "./components/RouteTimelineMenu";
 import StopSelectMenu, { type StopSelectBusSelection } from "./components/StopSelectMenu";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { useRouteRun } from "./hooks/useRouteRun";
@@ -693,10 +694,18 @@ const DashboardPage: React.FC = () => {
               onCenterOnMap={handleCenterSelectedPlayer}
               onSelectRouteRun={handleSelectRouteRun}
               onBackToCurrentRun={handleBackToCurrentRun}
+              onViewRoute={() => setPanelMode("route")}
+              onClose={handleClearSelectedPlayer}
+            />
+          ) : panelMode === "route" ? (
+            <RouteTimelineMenu
+              player={selectedPlayerContext?.player ?? null}
+              serverId={selectedPlayerContext?.serverId ?? null}
               onSelectStop={(stopName) => {
                 selectStop(stopName);
                 setPanelMode("stops");
               }}
+              onBack={() => setPanelMode("player")}
               onClose={handleClearSelectedPlayer}
             />
           ) : panelMode === "buses" ? (
