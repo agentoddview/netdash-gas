@@ -1,5 +1,5 @@
 import React from "react";
-import { Bus, LayoutList, Search, UserRound } from "lucide-react";
+import { Bus, LayoutList, Route, Search, UserRound } from "lucide-react";
 
 export type PanelMode = "servers" | "player" | "stops" | "buses" | "route";
 
@@ -39,6 +39,15 @@ const PanelModeRow: React.FC<PanelModeRowProps> = ({ mode, setMode }) => {
           aria-label="Live Buses"
         >
           <Bus size={16} />
+        </button>
+        <button
+          type="button"
+          className={`panel-mode-row__icon-btn ${mode === "route" ? "panel-mode-row__icon-btn--active" : ""}`}
+          onClick={() => setMode("route")}
+          title="Route Map"
+          aria-label="Route Map"
+        >
+          <Route size={16} />
         </button>
         <button
           type="button"

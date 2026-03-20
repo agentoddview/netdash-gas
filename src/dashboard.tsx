@@ -700,13 +700,10 @@ const DashboardPage: React.FC = () => {
           ) : panelMode === "route" ? (
             <RouteTimelineMenu
               player={selectedPlayerContext?.player ?? null}
-              serverId={selectedPlayerContext?.serverId ?? null}
               onSelectStop={(stopName) => {
                 selectStop(stopName);
                 setPanelMode("stops");
               }}
-              onBack={() => setPanelMode("player")}
-              onClose={handleClearSelectedPlayer}
             />
           ) : panelMode === "buses" ? (
             <LiveBusMenu

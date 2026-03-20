@@ -99,6 +99,20 @@
   font-size: 13px;
 }
 
+.rt-menu__empty-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg, #e2e8f0);
+}
+
+.rt-menu__empty-copy {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 /* Bus hero */
 .rt-menu__bus-hero {
   position: relative;

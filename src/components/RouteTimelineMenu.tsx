@@ -1,5 +1,4 @@
 import React, { useMemo } from "react";
-import { ArrowLeft, X } from "lucide-react";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { computeStopColorsFromLiveStops } from "../map/stopProgress";
@@ -9,10 +8,7 @@ import "./RouteTimelineMenu.css";
 
 export type RouteTimelineMenuProps = {
   player: Player | null;
-  serverId?: string | null;
   onSelectStop?: (stopName: string) => void;
-  onBack?: () => void;
-  onClose?: () => void;
 };
 
 const hasValue = (value: string | null | undefined) => typeof value === "string" && value.trim().length > 0;
@@ -20,8 +16,6 @@ const hasValue = (value: string | null | undefined) => typeof value === "string"
 export const RouteTimelineMenu: React.FC<RouteTimelineMenuProps> = ({
   player,
   onSelectStop,
-  onBack,
-  onClose,
 }) => {
   const { theme } = useTheme();
 
@@ -63,32 +57,21 @@ export const RouteTimelineMenu: React.FC<RouteTimelineMenuProps> = ({
     theme === "light" ? "rt-menu rt-menu--light" : "rt-menu rt-menu--dark";
 
   return (
-    <section className={rootClassName} aria-label="Route Timeline">
+    <section className={rootClassName} aria-label="Route Map">
       <header className="rt-menu__header">
-        <div className="rt-menu__header-left">
-          {onBack && (
-            <button type="button" className="rt-menu__icon-btn" onClick={onBack} title="Back" aria-label="Back">
-              <ArrowLeft size={15} />
-            </button>
-          )}
-          <div>
-            <p className="rt-menu__eyebrow">Route Progress</p>
-            <h3 className="rt-menu__title">
-              {routeCode ? `Route ${routeCode}` : "Route Timeline"}
-            </h3>
-          </div>
+        <div>
+          <p className="rt-menu__eyebrow">Sidebar</p>
+          <h3 className="rt-menu__title">Route Map</h3>
         </div>
-        {onClose && (
-          <button type="button" className="rt-menu__icon-btn" onClick={onClose} title="Close" aria-label="Close">
-            <X size={15} />
-          </button>
-        )}
       </header>
 
       <div className="rt-menu__scroll">
         {!player || !routeCode ? (
           <div className="rt-menu__empty">
-            <p>No active route to display.</p>
+            <p className="rt-menu__empty-title">No active route to display</p>
+            <p className="rt-menu__empty-copy">
+              Select a player on the map who is currently on a route to view their route progress.
+            </p>
           </div>
         ) : (
           <div className="rt-menu__content">
