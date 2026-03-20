@@ -596,7 +596,9 @@ const DashboardPage: React.FC = () => {
             ? "Live Player Menu"
             : panelMode === "buses"
               ? "Live Bus Menu"
-              : "Stop Select"
+              : panelMode === "route"
+                ? "Route Map"
+                : "Stop Select"
       }
       panelModeRow={<PanelModeRow mode={panelMode} setMode={setPanelMode} />}
       drawerOpen

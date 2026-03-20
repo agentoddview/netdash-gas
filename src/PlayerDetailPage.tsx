@@ -521,6 +521,7 @@ const playerDetailStyles = `
   .route-timeline-line-segment {
     width: 2px;
     flex: 1;
+    transition: background 0.6s ease;
   }
 
   .route-timeline-dot {
@@ -531,6 +532,17 @@ const playerDetailStyles = `
     border: 2px solid var(--bg, #0b0f1e);
     box-sizing: content-box;
     z-index: 1;
+    transition: background 0.6s ease, transform 0.3s ease, box-shadow 0.3s ease;
+  }
+
+  .route-timeline-dot--current {
+    transform: scale(1.3);
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);
+  }
+
+  .route-timeline-dot--next {
+    transform: scale(1.2);
+    box-shadow: 0 0 8px rgba(251, 147, 60, 0.45);
   }
 
   .route-timeline-dot-green {
@@ -564,6 +576,7 @@ const playerDetailStyles = `
     flex: 1;
     min-width: 0;
     word-break: break-word;
+    transition: color 0.6s ease;
   }
 
   .route-timeline-stop-name-green {
@@ -584,6 +597,18 @@ const playerDetailStyles = `
     color: var(--muted);
     padding-right: 4px;
     white-space: nowrap;
+    animation: rt-status-slide 0.4s ease both;
+  }
+
+  @keyframes rt-status-slide {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
   }
 
   .route-timeline-empty {
@@ -1225,7 +1250,7 @@ const PlayerDetailPage: React.FC = () => {
                               className={`route-timeline-line-segment ${topLineColor === "transparent" ? "" : `route-timeline-line-${topLineColor}`}`}
                               style={topLineColor === "transparent" ? { background: "transparent" } : undefined}
                             />
-                            <div className={`route-timeline-dot route-timeline-dot-${color}`} />
+                            <div className={`route-timeline-dot route-timeline-dot-${color}${isCurrent ? " route-timeline-dot--current" : isNext ? " route-timeline-dot--next" : ""}`} />
                             <div
                               className={`route-timeline-line-segment ${bottomLineColor === "transparent" ? "" : `route-timeline-line-${bottomLineColor}`}`}
                               style={bottomLineColor === "transparent" ? { background: "transparent" } : undefined}

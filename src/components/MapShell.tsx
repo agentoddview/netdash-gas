@@ -84,7 +84,7 @@ const MapShell: React.FC<MapShellProps> = ({
                 <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
                   <div className="map-shell-drawer-header">
                     <div>
-                      <p className="muted small">Sidebar</p>
+                      <p className="muted small">Selection</p>
                       <h2>{drawerTitle}</h2>
                     </div>
                     {onCloseDrawer ? (

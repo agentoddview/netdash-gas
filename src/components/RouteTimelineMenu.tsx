@@ -58,13 +58,6 @@ export const RouteTimelineMenu: React.FC<RouteTimelineMenuProps> = ({
 
   return (
     <section className={rootClassName} aria-label="Route Map">
-      <header className="rt-menu__header">
-        <div>
-          <p className="rt-menu__eyebrow">Sidebar</p>
-          <h3 className="rt-menu__title">Route Map</h3>
-        </div>
-      </header>
-
       <div className="rt-menu__scroll">
         {!player || !routeCode ? (
           <div className="rt-menu__empty">
@@ -131,7 +124,7 @@ export const RouteTimelineMenu: React.FC<RouteTimelineMenuProps> = ({
                           className={`rt-menu__line-seg ${topLineColor === "transparent" ? "" : `rt-menu__line-${topLineColor}`}`}
                           style={topLineColor === "transparent" ? { background: "transparent" } : undefined}
                         />
-                        <div className={`rt-menu__dot rt-menu__dot-${color}`} />
+                        <div className={`rt-menu__dot rt-menu__dot-${color}${isCurrent ? " rt-menu__dot--current" : isNext ? " rt-menu__dot--next" : ""}`} />
                         <div
                           className={`rt-menu__line-seg ${bottomLineColor === "transparent" ? "" : `rt-menu__line-${bottomLineColor}`}`}
                           style={bottomLineColor === "transparent" ? { background: "transparent" } : undefined}
