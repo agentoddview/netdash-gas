@@ -204,11 +204,17 @@
   text-align: right;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
+  .live-bus-menu {
+    padding: 10px;
+    gap: 10px;
+  }
+
   .live-bus-menu__bus-row {
     grid-template-columns: 40px minmax(0, 1fr) auto;
     gap: 8px;
-    padding: 6px;
+    padding: 8px;
+    min-height: 44px;
   }
 
   .live-bus-menu__bus-thumb {

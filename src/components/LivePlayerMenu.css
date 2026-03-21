@@ -554,7 +554,12 @@
   gap: 10px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
+  .live-player-menu {
+    padding: 10px;
+    gap: 10px;
+  }
+
   .live-player-menu__tile-grid,
   .live-player-menu__stats-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -566,6 +571,24 @@
 
   .live-player-menu__ghost-btn--position {
     margin-left: 0;
+  }
+
+  .live-player-menu__icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .live-player-menu__view-btn {
+    height: 44px;
+  }
+
+  .live-player-menu__ghost-btn {
+    height: 40px;
+  }
+
+  .live-player-menu__runs-row {
+    padding: 10px;
+    min-height: 44px;
   }
 }
 

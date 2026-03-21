@@ -1604,15 +1604,247 @@ export const globalStyles = `
     color: #ffb5b5;
   }
 
-  @media (max-width: 720px) {
+  .mobile-menu-toggle {
+    display: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    place-items: center;
+  }
+
+  .mobile-menu-overlay {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 100;
+    background: var(--bg);
+    padding: 16px;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+  }
+
+  .mobile-menu-overlay.open {
+    display: flex;
+  }
+
+  .mobile-menu-overlay .nav-link {
+    width: 100%;
+    text-align: left;
+    padding: 14px 16px;
+    font-size: 16px;
+  }
+
+  .mobile-menu-overlay .account-item {
+    padding: 14px 16px;
+    font-size: 16px;
+  }
+
+  @media (max-width: 768px) {
+    .mobile-menu-toggle {
+      display: grid;
+    }
+
+    .header .top-nav,
+    .header .header-right {
+      display: none;
+    }
+
     .header {
-      flex-direction: column;
-      align-items: flex-start;
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .header h1 {
+      font-size: 24px;
+    }
+
+    .header-right {
+      width: 100%;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .top-nav {
+      width: 100%;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .nav-link {
+      padding: 8px 10px;
+      font-size: 13px;
     }
 
     .panel-header {
       flex-direction: column;
       align-items: flex-start;
+      gap: 8px;
+    }
+
+    .stats {
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .stat-card {
+      padding: 12px;
+    }
+
+    .stat-value {
+      font-size: 20px;
+    }
+
+    .servers-grid {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .server-card-grid-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .server-card-grid-actions {
+      width: 100%;
+      justify-content: flex-start;
+    }
+
+    .servers-search {
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .servers-search input {
+      width: 100%;
+    }
+
+    .servers-search button {
+      width: 100%;
+      min-height: 44px;
+    }
+
+    .player-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .player-main {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .player-tags {
+      width: 100%;
+      justify-content: flex-start;
+    }
+
+    .join-button {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .view-map {
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .account-dropdown {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      top: auto;
+      width: auto;
+      min-width: auto;
+      z-index: 100;
+      border-radius: 14px;
+      max-height: 60vh;
+      overflow-y: auto;
+    }
+
+    .account-item {
+      padding: 14px 16px;
+      min-height: 44px;
+    }
+
+    .panel {
+      padding: 14px;
+    }
+
+    .profile-card {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .profile-avatar {
+      width: 64px;
+      height: 64px;
+    }
+
+    .permission-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .permission-status {
+      width: 100%;
+    }
+
+    .role-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .login-btn-row {
+      flex-direction: column;
+    }
+
+    .login-btn-base {
+      width: 100%;
+      min-height: 48px;
+    }
+
+    .map-fullscreen-inner {
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      border: none;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .header h1 {
+      font-size: 20px;
+    }
+
+    .stats {
+      grid-template-columns: 1fr;
+    }
+
+    .pill {
+      font-size: 10px;
+      padding: 3px 6px;
+    }
+
+    .role-grid {
+      grid-template-columns: 1fr;
     }
   }
 `;

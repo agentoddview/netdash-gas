@@ -39,6 +39,22 @@
   }
 }
 
+@media (max-width: 768px) {
+  .content-grid {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .resize-handle {
+    display: none;
+  }
+
+  .map-panel {
+    height: 50vh;
+    min-height: 300px;
+  }
+}
+
 .map-panel {
   display: flex;
   flex-direction: column;

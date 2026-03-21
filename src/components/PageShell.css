@@ -16,3 +16,11 @@
   width: min(100%, var(--page-max-w));
   margin-inline: auto;
 }
+
+@media (max-width: 768px) {
+  :root {
+    --page-pad-x: 12px;
+    --page-pad-top: 16px;
+    --page-pad-bottom: 16px;
+  }
+}

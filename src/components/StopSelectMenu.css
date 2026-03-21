@@ -216,3 +216,34 @@
 .stop-select__passed[open] summary {
   margin-bottom: 8px;
 }
+
+@media (max-width: 768px) {
+  .stop-select {
+    gap: 8px;
+  }
+
+  .stop-select__search input {
+    padding: 12px;
+    min-height: 44px;
+  }
+
+  .stop-select__search button {
+    padding: 12px;
+    min-height: 44px;
+  }
+
+  .stop-select__clear {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+
+  .stop-select__result {
+    padding: 10px 12px;
+    min-height: 44px;
+  }
+
+  .stop-select__bus-row {
+    padding: 10px 12px;
+    min-height: 44px;
+  }
+}
