@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import { useAuth } from "../AuthGate";
@@ -54,12 +54,26 @@ const MapShell: React.FC<MapShellProps> = ({
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileDrawerExpanded, setMobileDrawerExpanded] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 768px)");
+    setIsMobile(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
 
   const avatarSrc = user?.avatarUrl;
   const avatarFallback = useMemo(() => user?.username?.charAt(0)?.toUpperCase() ?? "?", [user?.username]);
-  const rootClassName = `${className ? `map-shell ${className}` : "map-shell"} ${
-    panelModeRow ? "map-shell--has-panel-mode-row" : ""
-  } ${drawerOpen ? "map-shell--drawer-open" : "map-shell--drawer-closed"}`;
+  const rootClassName = [
+    "map-shell",
+    className,
+    panelModeRow ? "map-shell--has-panel-mode-row" : "",
+    drawerOpen ? "map-shell--drawer-open" : "map-shell--drawer-closed",
+    isMobile && !mobileDrawerExpanded ? "map-shell--drawer-collapsed" : "",
+  ].filter(Boolean).join(" ");
 
   return (
     <div className={rootClassName}>
@@ -82,18 +96,35 @@ const MapShell: React.FC<MapShellProps> = ({
             <div className="map-shell-content-grid">
               <div className="drawerHost">
                 <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
-                  <div className="map-shell-drawer-header">
+                  <div
+                    className="map-shell-drawer-header"
+                    onClick={() => { if (isMobile) setMobileDrawerExpanded((v) => !v); }}
+                    role={isMobile ? "button" : undefined}
+                    tabIndex={isMobile ? 0 : undefined}
+                  >
                     <div>
-                      <p className="muted small">Selection</p>
+                      <p className="muted small">
+                        {isMobile
+                          ? mobileDrawerExpanded ? "▼ Tap to collapse" : "▲ Tap to expand"
+                          : "Selection"}
+                      </p>
                       <h2>{drawerTitle}</h2>
                     </div>
                     {onCloseDrawer ? (
-                      <button className="map-shell-close" onClick={onCloseDrawer} aria-label="Close sidebar">
+                      <button className="map-shell-close" onClick={(e) => { e.stopPropagation(); onCloseDrawer(); }} aria-label="Close sidebar">
                         <X size={16} />
                       </button>
                     ) : null}
                   </div>
-                  <div className="map-shell-drawer-body">{drawerContent}</div>
+                  <div className="map-shell-drawer-body">
+                    {isMobile && showServerSelect && serverSelect ? (
+                      <div className="mobile-server-select">
+                        <span className="muted small">Server</span>
+                        <div className="map-shell-server-select-control">{serverSelect}</div>
+                      </div>
+                    ) : null}
+                    {drawerContent}
+                  </div>
                 </aside>
               </div>
             </div>
