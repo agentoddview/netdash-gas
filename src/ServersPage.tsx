@@ -6,6 +6,7 @@ import type { Server, Player, GameState } from "./dashboard";
 import AppShell from "./components/AppShell";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useAuth } from "./AuthGate";
+import { useGameSlug } from "./GameContext";
 
 type RoleRowProps = {
   label: string;
@@ -32,6 +33,7 @@ const ServersPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { user } = useAuth();
+  const gameSlug = useGameSlug();
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
@@ -41,7 +43,7 @@ const ServersPage: React.FC = () => {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`${API_BASE}/dashboard/players`, {
+        const res = await fetch(`${API_BASE}/dashboard/players?game=${encodeURIComponent(gameSlug)}`, {
           credentials: "include",
           cache: "no-store",
         });
@@ -55,7 +57,7 @@ const ServersPage: React.FC = () => {
       }
     };
     void load();
-  }, []);
+  }, [gameSlug]);
 
   const filteredServers = useMemo(() => {
     const term = search.toLowerCase();

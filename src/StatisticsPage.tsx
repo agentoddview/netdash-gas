@@ -11,6 +11,7 @@ import {
   useStatsTimeseries,
   type PlayerLeaderboardRow,
 } from "./hooks/useStats";
+import { useGameSlug } from "./GameContext";
 import { nameColorForPlayer } from "./utils/nameColor";
 import {
   Area,
@@ -260,6 +261,7 @@ const roleColors = ["#60a5fa", "#a78bfa", "#38bdf8", "#f97316", "#22c55e", "#e5e
 
 const StatisticsPage: React.FC = () => {
   const { theme } = useTheme();
+  const gameSlug = useGameSlug();
   const navigate = useNavigate();
   const [timeRange, setTimeRange] = useState<TimeRangePreset>("24h");
   const [customRange, setCustomRange] = useState<CustomRange>({ from: null, to: null });
@@ -290,7 +292,7 @@ const StatisticsPage: React.FC = () => {
       setServersLoading(true);
       setServersError(null);
       try {
-        const res = await fetch(`${DASHBOARD_API_BASE}/dashboard/players`, {
+        const res = await fetch(`${DASHBOARD_API_BASE}/dashboard/players?game=${encodeURIComponent(gameSlug)}`, {
           signal: controller.signal,
           cache: "no-store",
           credentials: "include",
@@ -315,7 +317,7 @@ const StatisticsPage: React.FC = () => {
       cancelled = true;
       controller.abort();
     };
-  }, []);
+  }, [gameSlug]);
 
   const overview = useStatsOverview({ from, to, serverId: selectedServerId, role: selectedRole });
   const playersSeries = useStatsTimeseries({

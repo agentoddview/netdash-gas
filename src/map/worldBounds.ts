@@ -12,3 +12,11 @@ export const WORLD_BOUNDS: WorldBounds = {
   minZ: MIN_Z,
   maxZ: MAX_Z,
 } as const;
+
+export function getWorldBoundsForGame(gameSlug: string): WorldBounds {
+  if (gameSlug === "bbs") {
+    return WORLD_BOUNDS;
+  }
+  // Default fallback — expand when more games are added
+  return WORLD_BOUNDS;
+}

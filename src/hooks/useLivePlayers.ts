@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState } from "../dashboard";
+import { useGameSlug } from "../GameContext";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL;
 
@@ -8,6 +9,7 @@ export function useLivePlayers(pollIntervalMs = 5000): {
   loading: boolean;
   error: string | null;
 } {
+  const gameSlug = useGameSlug();
   const [data, setData] = useState<GameState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +25,7 @@ export function useLivePlayers(pollIntervalMs = 5000): {
     async (signal?: AbortSignal) => {
       setError(null);
       try {
-        const res = await fetch(`${API_BASE}/dashboard/players`, {
+        const res = await fetch(`${API_BASE}/dashboard/players?game=${encodeURIComponent(gameSlug)}`, {
           signal,
           cache: "no-store",
           credentials: "include",
@@ -101,7 +103,7 @@ export function useLivePlayers(pollIntervalMs = 5000): {
         setLoading(false);
       }
     },
-    []
+    [gameSlug]
   );
 
   useEffect(() => {

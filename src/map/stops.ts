@@ -1,3 +1,6 @@
+// TODO: When adding a game without stops, check gameConfig.hasStops
+// before loading stop data. When hasStops is false, the stop overlay
+// and route guidance should gracefully hide/disable.
 import stopsData from "../assets/stops.json";
 import type { WorldPoint } from "./coords";
 

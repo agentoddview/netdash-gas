@@ -15,6 +15,7 @@ import { useRouteRun } from "./hooks/useRouteRun";
 import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
+import { useGameSlug } from "./GameContext";
 
 type Summary = {
   onlineTotal: number;
@@ -166,6 +167,7 @@ const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, logout, unlinkDiscord, unlinkRoblox } = useAuth();
+  const gameSlug = useGameSlug();
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [playersState, setPlayersState] = useState<PlayersResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -290,12 +292,12 @@ const DashboardPage: React.FC = () => {
       setError(null);
       try {
         const [summaryRes, playersRes] = await Promise.all([
-          fetch(`${API_BASE}/dashboard/summary`, {
+          fetch(`${API_BASE}/dashboard/summary?game=${encodeURIComponent(gameSlug)}`, {
             signal: controller.signal,
             cache: "no-store",
             credentials: "include",
           }),
-          fetch(`${API_BASE}/dashboard/players`, {
+          fetch(`${API_BASE}/dashboard/players?game=${encodeURIComponent(gameSlug)}`, {
             signal: controller.signal,
             cache: "no-store",
             credentials: "include",
@@ -338,7 +340,7 @@ const DashboardPage: React.FC = () => {
       clearInterval(interval);
       controller.abort();
     };
-  }, [logout, user?.permissions?.canSeeDashboard]);
+  }, [gameSlug, logout, user?.permissions?.canSeeDashboard]);
 
   // Utility to fetch a single headshot URL using backend proxy
   const fetchHeadshotUrl = async (userId: number): Promise<string | null> => {
@@ -881,6 +883,42 @@ export const globalStyles = `
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+
+  .game-selector-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    box-shadow: var(--shadow);
+  }
+
+  .game-selector-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .game-selector {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    padding: 0;
+  }
+
+  .game-selector option {
+    background: var(--panel);
+    color: var(--text);
   }
 
   .account-menu {

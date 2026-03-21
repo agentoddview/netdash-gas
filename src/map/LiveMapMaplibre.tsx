@@ -156,6 +156,10 @@ const withMapVersion = (url: string) => {
   const joiner = url.includes("?") ? "&" : "?";
   return `${url}${joiner}v=${encodeURIComponent(MAP_ASSET_VERSION)}`;
 };
+// TODO: When adding a second game, read mapImagePath from GameContext's
+// gameConfig and use it here instead of hardcoded "map/generated".
+// Example: const { gameConfig } = useGame();
+//          withBase(`${gameConfig.mapImagePath}/base_low.png`)
 const MAP_IMAGE_URL = withMapVersion(withBase("map/generated/base_low.png"));
 const MAP_IMAGE_MID_URL = withMapVersion(withBase("map/generated/base_mid.png"));
 const MAP_IMAGE_HI_URL = (id: string) => withMapVersion(withBase(`map/generated/base_hi_${id}.png`));

@@ -8,6 +8,7 @@ import LiveMap from "./LiveMap";
 import { useAvatarMap } from "./useAvatarMap";
 import MapShell from "./components/MapShell";
 import ServerModerationModal from "./components/ServerModerationModal";
+import { useGameSlug } from "./GameContext";
 
 const API_BASE = import.meta.env.VITE_API_URL;
 
@@ -21,6 +22,7 @@ const ServerDetailPage: React.FC = () => {
   const { serverId: routeServerId } = useParams<{ serverId: string }>();
   const navigate = useNavigate();
   const { logout, user } = useAuth();
+  const gameSlug = useGameSlug();
   const [playersState, setPlayersState] = useState<GameState | null>(null);
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,13 +71,14 @@ const ServerDetailPage: React.FC = () => {
     const load = async () => {
       setError(null);
       try {
+        const gameParam = encodeURIComponent(gameSlug);
         const [summaryRes, playersRes] = await Promise.all([
-          fetch(`${API_BASE}/dashboard/summary`, {
+          fetch(`${API_BASE}/dashboard/summary?game=${gameParam}`, {
             signal: controller.signal,
             cache: "no-store",
             credentials: "include",
           }),
-          fetch(`${API_BASE}/dashboard/players`, {
+          fetch(`${API_BASE}/dashboard/players?game=${gameParam}`, {
             signal: controller.signal,
             cache: "no-store",
             credentials: "include",
@@ -118,7 +121,7 @@ const ServerDetailPage: React.FC = () => {
       clearInterval(interval);
       controller.abort();
     };
-  }, [logout, routeServerId]);
+  }, [gameSlug, logout, routeServerId]);
 
   useEffect(() => {
     if (!highlightedPlayerId) return;

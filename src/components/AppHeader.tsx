@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthGate";
+import { useGame } from "../GameContext";
 import { useTheme } from "../ThemeContext";
 
 export type AppHeaderProps = {
@@ -12,6 +13,7 @@ export type AppHeaderProps = {
 
 const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, liveLabel = "Live", title }) => {
   const { user, logout } = useAuth();
+  const { currentGame, setCurrentGame, availableGames } = useGame();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -52,6 +54,20 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
         </div>
       </div>
       <div className="header-right">
+        {availableGames.length > 1 && (
+          <div className="game-selector-wrapper">
+            <label className="game-selector-label">GAME</label>
+            <select
+              value={currentGame}
+              onChange={(e) => setCurrentGame(e.target.value)}
+              className="game-selector"
+            >
+              {availableGames.map((g) => (
+                <option key={g.slug} value={g.slug}>{g.displayName}</option>
+              ))}
+            </select>
+          </div>
+        )}
         {showLiveDot && (
           <div className="status-chip">
             <span className="dot" />

@@ -5,6 +5,7 @@ import SettingsPage from "./SettingsPage";
 import ServersPage from "./ServersPage";
 import ServerDetailRedirect from "./ServerDetailRedirect";
 import AuthGate from "./AuthGate";
+import { GameProvider } from "./GameContext";
 import { ThemeProvider } from "./ThemeContext";
 import AdminUsersPage from "./AdminUsersPage";
 import PlayersPage from "./PlayersPage";
@@ -18,6 +19,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+        <GameProvider>
         <AuthGate>
           <Routes>
             <Route path="/" element={<DashboardPage />} />
@@ -32,6 +34,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AuthGate>
+        </GameProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
