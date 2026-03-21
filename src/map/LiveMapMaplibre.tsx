@@ -178,7 +178,7 @@ type ExtentInfo = {
 
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
-const MOBILE_MAX_ZOOM = 10;
+const MOBILE_MAX_ZOOM = 16;
 
 const isMobileDevice = (): boolean => {
   if (typeof navigator === "undefined") return false;
@@ -3219,6 +3219,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const map = mapRef.current;
     const container = mapContainerRef.current;
     if (!map || !container || !mapReady) return undefined;
+    // On mobile, keep native scroll/touch zoom. Custom wheel handler is desktop-only.
+    if (isMobileDevice()) return undefined;
     map.scrollZoom.disable();
     let wheelAccum = 0;
     let rafId: number | null = null;

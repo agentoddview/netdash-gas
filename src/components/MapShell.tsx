@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { X } from "lucide-react";
+import { X, Maximize2, Minimize2 } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
 import MapHudTopLeft from "./MapHudTopLeft";
@@ -55,6 +55,7 @@ const MapShell: React.FC<MapShellProps> = ({
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileDrawerExpanded, setMobileDrawerExpanded] = useState(false);
+  const [mobileMapFullscreen, setMobileMapFullscreen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -73,6 +74,7 @@ const MapShell: React.FC<MapShellProps> = ({
     panelModeRow ? "map-shell--has-panel-mode-row" : "",
     drawerOpen ? "map-shell--drawer-open" : "map-shell--drawer-closed",
     isMobile && !mobileDrawerExpanded ? "map-shell--drawer-collapsed" : "",
+    isMobile && mobileMapFullscreen ? "map-shell--mobile-fullscreen" : "",
   ].filter(Boolean).join(" ");
 
   return (
@@ -95,7 +97,10 @@ const MapShell: React.FC<MapShellProps> = ({
 
             <div className="map-shell-content-grid">
               <div className="drawerHost">
-                <aside className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}>
+                <aside
+                  className={`drawerPanel mapDrawer ${drawerOpen ? "drawerPanel--open" : ""}`}
+                  onTouchMove={(e) => e.stopPropagation()}
+                >
                   <div
                     className="map-shell-drawer-header"
                     onClick={() => { if (isMobile) setMobileDrawerExpanded((v) => !v); }}
@@ -214,6 +219,21 @@ const MapShell: React.FC<MapShellProps> = ({
           </div>
         </div>
       </div>
+
+      {isMobile ? (
+        <button
+          className="mobile-map-expand-btn"
+          onClick={() => {
+            setMobileMapFullscreen((v) => {
+              if (v) setMobileDrawerExpanded(false);
+              return !v;
+            });
+          }}
+          aria-label={mobileMapFullscreen ? "Show UI" : "Expand map"}
+        >
+          {mobileMapFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+        </button>
+      ) : null}
     </div>
   );
 };
