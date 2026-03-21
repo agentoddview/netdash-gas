@@ -3299,7 +3299,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       doubleClickZoom: true,
       touchZoomRotate: true,
       attributionControl: false,
-      failIfMajorPerformanceCaveat: false,
+      canvasContextAttributes: {
+        failIfMajorPerformanceCaveat: false,
+      },
     });
     mapRef.current = map;
 
