@@ -178,6 +178,13 @@ type ExtentInfo = {
 
 const MIN_ZOOM = -2;
 const MAX_ZOOM = 20;
+const MOBILE_MAX_ZOOM = 10;
+
+const isMobileDevice = (): boolean => {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  return /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua));
+};
 const ROUTE_RUN_SOURCE_ID = "route-run-src";
 const ROUTE_RUN_LAYER_ID = "route-run-layer";
 const ROUTE_GUIDANCE_SOURCE_ID = "route-guidance-src";
@@ -539,13 +546,25 @@ function computeAspectCorrectImageCoords(opts: {
 const loadMapExtent = async (): Promise<ExtentInfo> => {
   const img = new Image();
   img.src = MAP_IMAGE_URL;
-  await img.decode();
+  try {
+    await img.decode();
+  } catch {
+    // img.decode() can fail on mobile due to memory constraints —
+    // fall back to natural dimensions via onload or use fallback sizes
+    await new Promise<void>((resolve, reject) => {
+      if (img.naturalWidth > 0) { resolve(); return; }
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Image load failed"));
+    });
+  }
+  const w = img.naturalWidth || FALLBACK_IMAGE_SIZE.w;
+  const h = img.naturalHeight || FALLBACK_IMAGE_SIZE.h;
   const { bounds, aspect } = computeAspectCorrectImageCoords({
     centerLng: 0,
     centerLat: 0,
     halfWidthLng: HALF_WIDTH_LNG,
-    imageWidth: img.naturalWidth,
-    imageHeight: img.naturalHeight,
+    imageWidth: w,
+    imageHeight: h,
   });
   return {
     extent: {
@@ -773,7 +792,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
       const fitZoom = map.getZoom();
       map.setMinZoom(Math.max(fitZoom - 3, MIN_ZOOM));
-      map.setMaxZoom(Math.max(Math.min(MAX_ZOOM, fitZoom + 12), 22));
+      const dynMax = isMobileDevice() ? MOBILE_MAX_ZOOM : MAX_ZOOM;
+      map.setMaxZoom(Math.max(Math.min(dynMax, fitZoom + 12), dynMax));
 
       // If the container is wider than the image aspect, bump zoom so the map
       // fills width (cover) instead of showing huge side gutters (contain).
@@ -3258,6 +3278,9 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const container = mapContainerRef.current;
     if (!container || mapRef.current || !extent || !containerReady) return;
 
+    const mobile = isMobileDevice();
+    const effectiveMaxZoom = mobile ? MOBILE_MAX_ZOOM : MAX_ZOOM;
+
     const map = new maplibregl.Map({
       container,
       style: buildBaseStyle(backgroundColor),
@@ -3267,7 +3290,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       ],
       zoom: 0,
       minZoom: MIN_ZOOM,
-      maxZoom: MAX_ZOOM,
+      maxZoom: effectiveMaxZoom,
       renderWorldCopies: false,
       dragRotate: false,
       pitchWithRotate: false,
@@ -3276,8 +3299,26 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       doubleClickZoom: true,
       touchZoomRotate: true,
       attributionControl: false,
+      failIfMajorPerformanceCaveat: false,
     });
     mapRef.current = map;
+
+    // WebGL context recovery handlers
+    const canvas = map.getCanvas();
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      console.warn("[map] WebGL context lost — preventing default to allow recovery");
+    };
+    const handleContextRestored = () => {
+      console.info("[map] WebGL context restored — triggering style reload");
+      const currentStyle = map.getStyle();
+      if (currentStyle) {
+        map.setStyle(currentStyle);
+      }
+    };
+    canvas.addEventListener("webglcontextlost", handleContextLost);
+    canvas.addEventListener("webglcontextrestored", handleContextRestored);
+
     mapInstanceIdRef.current += 1;
     routeGuidanceLoadTokenRef.current = 0;
     routeGuidanceActiveKeyRef.current = null;
@@ -3506,30 +3547,36 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         type: "raster",
         source: "base-mid",
         minzoom: 2.5,
-        maxzoom: 5,
+        // On mobile: mid-res covers all remaining zoom levels (no hi-res loaded)
+        // On desktop: mid-res stops at zoom 5 where hi-res quadrants take over
+        maxzoom: mobile ? effectiveMaxZoom + 1 : 5,
         paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
       });
 
-      const hiSources = [
-        { id: "q0", extent: q0 },
-        { id: "q1", extent: q1 },
-        { id: "q2", extent: q2 },
-        { id: "q3", extent: q3 },
-      ];
-      hiSources.forEach((source) => {
-        map.addSource(`base-hi-${source.id}`, {
-          type: "image",
-          url: MAP_IMAGE_HI_URL(source.id),
-          coordinates: getImageCoords(source.extent),
+      // Hi-res 8192px quadrant tiles: skip entirely on mobile
+      // (each is ~165MB GPU texture RAM, 4× = ~660MB — exceeds mobile GPU limits)
+      if (!mobile) {
+        const hiSources = [
+          { id: "q0", extent: q0 },
+          { id: "q1", extent: q1 },
+          { id: "q2", extent: q2 },
+          { id: "q3", extent: q3 },
+        ];
+        hiSources.forEach((source) => {
+          map.addSource(`base-hi-${source.id}`, {
+            type: "image",
+            url: MAP_IMAGE_HI_URL(source.id),
+            coordinates: getImageCoords(source.extent),
+          });
+          map.addLayer({
+            id: `base-hi-${source.id}-layer`,
+            type: "raster",
+            source: `base-hi-${source.id}`,
+            minzoom: 5,
+            paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
+          });
         });
-        map.addLayer({
-          id: `base-hi-${source.id}-layer`,
-          type: "raster",
-          source: `base-hi-${source.id}`,
-          minzoom: 5,
-          paint: { "raster-resampling": "linear", "raster-fade-duration": 0 },
-        });
-      });
+      }
 
       if (!map.getSource(ROUTE_RUN_SOURCE_ID)) {
         map.addSource(ROUTE_RUN_SOURCE_ID, {
@@ -3720,6 +3767,8 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         window.clearTimeout(autoFitTimerRef.current);
         autoFitTimerRef.current = null;
       }
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
+      canvas.removeEventListener("webglcontextrestored", handleContextRestored);
       map.getCanvas().removeEventListener("touchstart", handleTouchStart);
       if (clampToBounds) {
         map.off("moveend", clampToBounds);
