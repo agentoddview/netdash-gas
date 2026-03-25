@@ -1,8 +1,8 @@
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL ?? "https://api.netransit.net";
+const STAFF_API_BASE =
+  import.meta.env.VITE_STAFF_API_URL ?? "https://staff-api.netransit.net";
 
 async function staffFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}/staff/api/v1${path}`, {
+  const res = await fetch(`${STAFF_API_BASE}/staff/api/v1${path}`, {
     ...options,
     credentials: "include",
     headers: {
