@@ -138,3 +138,61 @@ export function usePresence() {
     refetchInterval: 5000,
   });
 }
+
+export function useScheduledShifts(status?: string) {
+  return useQuery({
+    queryKey: ["staff", "scheduled-shifts", status],
+    queryFn: () => staffApi.getScheduledShifts(status),
+    refetchInterval: 15000,
+  });
+}
+
+export function useCreateScheduledShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.createScheduledShift,
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "scheduled-shifts"] }),
+  });
+}
+
+export function useCancelScheduledShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      messageId,
+      notes,
+    }: {
+      messageId: string;
+      notes?: string;
+    }) => staffApi.cancelScheduledShift(messageId, notes),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "scheduled-shifts"] }),
+  });
+}
+
+export function useDelayScheduledShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      messageId,
+      newTime,
+      notes,
+    }: {
+      messageId: string;
+      newTime: string;
+      notes?: string;
+    }) => staffApi.delayScheduledShift(messageId, newTime, notes),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "scheduled-shifts"] }),
+  });
+}
+
+export function useStopScheduledShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (messageId: string) => staffApi.stopScheduledShift(messageId),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "scheduled-shifts"] }),
+  });
+}

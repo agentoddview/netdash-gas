@@ -1,7 +1,8 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../AuthGate";
 
-type ActiveTab = "main" | "servers" | "players" | "statistics";
+type ActiveTab = "main" | "servers" | "players" | "statistics" | "staff";
 
 type MapHudTopLeftProps = {
   activeTab: ActiveTab;
@@ -22,6 +23,9 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
   eyebrow = "Network Dashboard",
 }) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isSupervisorPlus =
+    user?.permissions?.isSupervisor || user?.permissions?.isAdmin;
 
   return (
     <div className="map-shell-card hudTopLeft">
@@ -42,6 +46,17 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
             {tab.label}
           </button>
         ))}
+        {isSupervisorPlus && (
+          <button
+            type="button"
+            className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`}
+            onClick={() => navigate("/staff")}
+            role="tab"
+            aria-selected={activeTab === "staff"}
+          >
+            Staff
+          </button>
+        )}
       </div>
     </div>
   );

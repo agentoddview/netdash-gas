@@ -7,7 +7,7 @@ import MapHudTopLeft from "./MapHudTopLeft";
 import "./PageShell.css";
 import "./MapShell.css";
 
-type ActiveTab = "main" | "servers" | "players" | "statistics";
+type ActiveTab = "main" | "servers" | "players" | "statistics" | "staff";
 
 type MapShellProps = {
   className?: string;

@@ -142,6 +142,32 @@ export type PresenceResponse = {
   inGame: PresenceUser[];
 };
 
+export type ScheduledShift = {
+  id: number;
+  hostDiscordId: string;
+  hostDisplayName: string;
+  hostAvatarUrl: string | null;
+  messageId: string;
+  scheduledTime: string;
+  status: "upcoming" | "active" | "past" | "canceled";
+  canceled: boolean;
+  delayed: boolean;
+  attendeeCount: number;
+  createdAt: string;
+};
+
+export type ScheduledShiftsResponse = {
+  shifts: ScheduledShift[];
+};
+
+export type CreateShiftRequest = {
+  game: "MBTA" | "WRTA";
+  time: string;
+  routes: string;
+  busesOnDuty: string;
+  notes?: string;
+};
+
 // --- API Functions ---
 
 export const getActiveShifts = () =>
@@ -226,3 +252,35 @@ export const getModStats = (discordUserId: string) =>
   staffFetch<ModStats>(`/modstats/${discordUserId}`);
 
 export const getPresence = () => staffFetch<PresenceResponse>("/presence");
+
+export const getScheduledShifts = (status?: string) =>
+  staffFetch<ScheduledShiftsResponse>(
+    `/scheduled-shifts${status ? `?status=${status}` : ""}`
+  );
+
+export const createScheduledShift = (data: CreateShiftRequest) =>
+  staffFetch<{ ok: boolean; shift?: ScheduledShift }>("/scheduled-shifts", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const cancelScheduledShift = (messageId: string, notes?: string) =>
+  staffFetch<{ ok: boolean }>(`/scheduled-shifts/${messageId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ notes }),
+  });
+
+export const delayScheduledShift = (
+  messageId: string,
+  newTime: string,
+  notes?: string
+) =>
+  staffFetch<{ ok: boolean }>(`/scheduled-shifts/${messageId}/delay`, {
+    method: "POST",
+    body: JSON.stringify({ newTime, notes }),
+  });
+
+export const stopScheduledShift = (messageId: string) =>
+  staffFetch<{ ok: boolean }>(`/scheduled-shifts/${messageId}/stop`, {
+    method: "POST",
+  });

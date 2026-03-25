@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Navigate } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { globalStyles } from "./dashboard";
@@ -20,6 +20,11 @@ import {
   useRemoveStrike,
   useModStats,
   usePresence,
+  useScheduledShifts,
+  useCreateScheduledShift,
+  useCancelScheduledShift,
+  useDelayScheduledShift,
+  useStopScheduledShift,
 } from "./hooks/useStaffData";
 
 type StaffTab =
@@ -27,6 +32,7 @@ type StaffTab =
   | "leaderboard"
   | "moderations"
   | "loa"
+  | "shifts"
   | "strikes"
   | "mystats";
 
@@ -357,6 +363,62 @@ const LiveTimer: React.FC<{ startedAt: string }> = ({ startedAt }) => {
   return <span className="staff-shift-timer">{formatDuration(elapsed)}</span>;
 };
 
+// ─── Roblox Avatar ────────────────────────────────────────────────────────────
+
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ??
+  import.meta.env.VITE_API_URL ??
+  "https://api.netransit.net";
+
+const RobloxAvatar: React.FC<{ robloxUserId: string; size?: number }> = ({
+  robloxUserId,
+  size = 28,
+}) => {
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!robloxUserId) return;
+    let cancelled = false;
+    fetch(`${API_BASE}/proxy/avatar/${robloxUserId}`, {
+      credentials: "include",
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled) setSrc(data.imageUrl || null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [robloxUserId]);
+
+  if (!src)
+    return (
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          background: "var(--border)",
+          flexShrink: 0,
+        }}
+      />
+    );
+  return (
+    <img
+      src={src}
+      alt=""
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        objectFit: "cover",
+        flexShrink: 0,
+      }}
+    />
+  );
+};
+
 // ─── Overview Tab ──────────────────────────────────────────────────────────────
 
 const OverviewTab: React.FC<{
@@ -680,12 +742,8 @@ const ModerationsTab: React.FC<{
                     <tr key={m.caseId}>
                       <td>#{m.caseId}</td>
                       <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        {m.targetAvatarUrl && (
-                          <img
-                            src={m.targetAvatarUrl}
-                            alt=""
-                            style={{ width: 28, height: 28, borderRadius: "50%" }}
-                          />
+                        {m.targetRobloxId && (
+                          <RobloxAvatar robloxUserId={m.targetRobloxId} size={28} />
                         )}
                         <a
                           href={m.targetProfileUrl || "#"}
@@ -791,7 +849,7 @@ const CreateModerationModal: React.FC<{
   const [created, setCreated] = useState<{
     caseId: number;
     targetUsername: string;
-    targetAvatarUrl: string | null;
+    targetRobloxId: string | null;
   } | null>(null);
   const create = useCreateModeration();
 
@@ -805,7 +863,7 @@ const CreateModerationModal: React.FC<{
             setCreated({
               caseId: res.caseId ?? 0,
               targetUsername: res.targetUsername ?? robloxUser.trim(),
-              targetAvatarUrl: res.targetAvatarUrl ?? null,
+              targetRobloxId: res.targetRobloxId ?? null,
             });
           } else {
             toast.show(res.error || "Failed", "error");
@@ -823,17 +881,10 @@ const CreateModerationModal: React.FC<{
           <>
             <h2>Moderation Created</h2>
             <div style={{ textAlign: "center", padding: "12px 0" }}>
-              {created.targetAvatarUrl && (
-                <img
-                  src={created.targetAvatarUrl}
-                  alt=""
-                  style={{
-                    width: 80,
-                    height: 80,
-                    borderRadius: "50%",
-                    marginBottom: 12,
-                  }}
-                />
+              {created.targetRobloxId && (
+                <div style={{ marginBottom: 12, display: "inline-block" }}>
+                  <RobloxAvatar robloxUserId={created.targetRobloxId} size={80} />
+                </div>
               )}
               <p style={{ margin: "0 0 4px", fontWeight: 600, fontSize: 18 }}>
                 {created.targetUsername}
@@ -1524,6 +1575,545 @@ const IssueStrikeModal: React.FC<{
   );
 };
 
+// ─── Shifts Tab ─────────────────────────────────────────────────────────────
+
+const SHIFT_STATUS_COLORS: Record<string, string> = {
+  upcoming: "#4ca9ff",
+  active: "#2ecc71",
+  past: "#95a5a6",
+  canceled: "#e74c3c",
+};
+
+function formatRelativeTime(iso: string): string {
+  const diff = new Date(iso).getTime() - Date.now();
+  const absDiff = Math.abs(diff);
+  const minutes = Math.floor(absDiff / 60000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  if (diff > 0) {
+    if (days > 0) return `in ${days}d ${hours % 24}h`;
+    if (hours > 0) return `in ${hours}h ${minutes % 60}m`;
+    return `in ${minutes}m`;
+  }
+  if (days > 0) return `${days}d ago`;
+  if (hours > 0) return `${hours}h ago`;
+  return `${minutes}m ago`;
+}
+
+const ShiftsTab: React.FC<{
+  discordUserId: string | null;
+  isLeadSupervisor: boolean;
+  toast: ReturnType<typeof useToast>;
+}> = ({ discordUserId, isLeadSupervisor, toast }) => {
+  const { data: upcomingData, isLoading: upcomingLoading } =
+    useScheduledShifts("upcoming");
+  const { data: activeData } = useScheduledShifts("active");
+  const [showPast, setShowPast] = useState(false);
+  const { data: pastData } = useScheduledShifts(showPast ? "past" : undefined);
+  const [showCreate, setShowCreate] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<string | null>(null);
+  const [delayTarget, setDelayTarget] = useState<string | null>(null);
+  const stopShift = useStopScheduledShift();
+
+  const allUpcoming = useMemo(() => {
+    const active = activeData?.shifts ?? [];
+    const upcoming = upcomingData?.shifts ?? [];
+    return [...active, ...upcoming];
+  }, [activeData, upcomingData]);
+
+  const handleStop = (messageId: string) => {
+    stopShift.mutate(messageId, {
+      onSuccess: () => toast.show("Shift stopped", "success"),
+      onError: (err) => toast.show(err.message, "error"),
+    });
+  };
+
+  const canManage = (hostId: string) =>
+    hostId === discordUserId || isLeadSupervisor;
+
+  return (
+    <div>
+      <div className="staff-card">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>Upcoming & Active Shifts</h3>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={() => setShowCreate(true)}
+          >
+            Schedule Shift
+          </button>
+        </div>
+
+        {upcomingLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !allUpcoming.length ? (
+          <p className="staff-empty">No upcoming shifts</p>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+              gap: 12,
+            }}
+          >
+            {allUpcoming.map((shift) => {
+              const statusColor =
+                SHIFT_STATUS_COLORS[
+                  shift.delayed ? "canceled" : shift.status
+                ] ?? "#95a5a6";
+              return (
+                <div
+                  key={shift.messageId}
+                  style={{
+                    padding: 16,
+                    borderRadius: 12,
+                    border: "1px solid var(--border)",
+                    background: "rgba(255,255,255,0.02)",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      marginBottom: 10,
+                    }}
+                  >
+                    {shift.hostAvatarUrl ? (
+                      <img
+                        src={shift.hostAvatarUrl}
+                        alt=""
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          background: "var(--border)",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 15 }}>
+                        {shift.hostDisplayName}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: "var(--muted)",
+                        }}
+                      >
+                        {formatRelativeTime(shift.scheduledTime)}
+                      </div>
+                    </div>
+                    <span
+                      className="staff-badge"
+                      style={{
+                        background: `${statusColor}30`,
+                        color: statusColor,
+                      }}
+                    >
+                      {shift.delayed
+                        ? "Delayed"
+                        : shift.status.charAt(0).toUpperCase() +
+                          shift.status.slice(1)}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: "var(--muted)",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div>
+                      {new Date(shift.scheduledTime).toLocaleString()}
+                    </div>
+                    <div>
+                      {shift.attendeeCount} attendee
+                      {shift.attendeeCount !== 1 ? "s" : ""}
+                    </div>
+                  </div>
+
+                  {canManage(shift.hostDiscordId) &&
+                    !shift.canceled &&
+                    shift.status !== "past" && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {shift.status === "active" && (
+                          <button
+                            className="staff-btn staff-btn--danger"
+                            style={{ padding: "4px 10px", fontSize: 12 }}
+                            onClick={() => handleStop(shift.messageId)}
+                            disabled={stopShift.isPending}
+                          >
+                            Stop
+                          </button>
+                        )}
+                        {shift.status === "upcoming" && (
+                          <>
+                            <button
+                              className="staff-btn"
+                              style={{ padding: "4px 10px", fontSize: 12 }}
+                              onClick={() =>
+                                setDelayTarget(shift.messageId)
+                              }
+                            >
+                              Delay
+                            </button>
+                            <button
+                              className="staff-btn staff-btn--danger"
+                              style={{ padding: "4px 10px", fontSize: 12 }}
+                              onClick={() =>
+                                setCancelTarget(shift.messageId)
+                              }
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Past shifts toggle */}
+      <div className="staff-card">
+        <button
+          className="staff-btn"
+          onClick={() => setShowPast((v) => !v)}
+          style={{ marginBottom: showPast ? 12 : 0 }}
+        >
+          {showPast ? "Hide Past Shifts" : "Show Past Shifts"}
+        </button>
+        {showPast && pastData?.shifts && (
+          <>
+            {!pastData.shifts.length ? (
+              <p className="staff-empty">No past shifts</p>
+            ) : (
+              <table className="staff-table">
+                <thead>
+                  <tr>
+                    <th>Host</th>
+                    <th>Time</th>
+                    <th>Attendees</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pastData.shifts.map((shift) => (
+                    <tr key={shift.messageId}>
+                      <td
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        {shift.hostAvatarUrl && (
+                          <img
+                            src={shift.hostAvatarUrl}
+                            alt=""
+                            style={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: "50%",
+                            }}
+                          />
+                        )}
+                        {shift.hostDisplayName}
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        {formatDate(shift.scheduledTime)}
+                      </td>
+                      <td>{shift.attendeeCount}</td>
+                      <td>
+                        <span
+                          className="staff-badge"
+                          style={{
+                            background: `${SHIFT_STATUS_COLORS[shift.canceled ? "canceled" : shift.status] ?? "#95a5a6"}30`,
+                            color:
+                              SHIFT_STATUS_COLORS[
+                                shift.canceled ? "canceled" : shift.status
+                              ] ?? "#95a5a6",
+                          }}
+                        >
+                          {shift.canceled
+                            ? "Canceled"
+                            : shift.status.charAt(0).toUpperCase() +
+                              shift.status.slice(1)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
+
+      {showCreate && (
+        <CreateShiftModal
+          onClose={() => setShowCreate(false)}
+          toast={toast}
+        />
+      )}
+      {cancelTarget && (
+        <CancelShiftModal
+          messageId={cancelTarget}
+          onClose={() => setCancelTarget(null)}
+          toast={toast}
+        />
+      )}
+      {delayTarget && (
+        <DelayShiftModal
+          messageId={delayTarget}
+          onClose={() => setDelayTarget(null)}
+          toast={toast}
+        />
+      )}
+    </div>
+  );
+};
+
+const CreateShiftModal: React.FC<{
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ onClose, toast }) => {
+  const [game, setGame] = useState<"MBTA" | "WRTA">("MBTA");
+  const [time, setTime] = useState("");
+  const [routes, setRoutes] = useState("");
+  const [busesOnDuty, setBusesOnDuty] = useState("");
+  const [notes, setNotes] = useState("");
+  const create = useCreateScheduledShift();
+
+  const handleSubmit = () => {
+    if (!time.trim() || !routes.trim() || !busesOnDuty.trim()) return;
+    create.mutate(
+      {
+        game,
+        time: time.trim(),
+        routes: routes.trim(),
+        busesOnDuty: busesOnDuty.trim(),
+        notes: notes.trim() || undefined,
+      },
+      {
+        onSuccess: () => {
+          toast.show("Shift scheduled", "success");
+          onClose();
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Schedule Shift</h2>
+        <div className="staff-modal-field">
+          <label>Game</label>
+          <select
+            className="staff-select"
+            value={game}
+            onChange={(e) => setGame(e.target.value as "MBTA" | "WRTA")}
+          >
+            <option value="MBTA">MBTA</option>
+            <option value="WRTA">WRTA</option>
+          </select>
+        </div>
+        <div className="staff-modal-field">
+          <label>Time</label>
+          <input
+            className="staff-input"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            placeholder="e.g. today 4:00 PM"
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Routes</label>
+          <input
+            className="staff-input"
+            value={routes}
+            onChange={(e) => setRoutes(e.target.value)}
+            placeholder="e.g. 1, 57, 66"
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Buses on Duty</label>
+          <input
+            className="staff-input"
+            value={busesOnDuty}
+            onChange={(e) => setBusesOnDuty(e.target.value)}
+            placeholder="e.g. 3"
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Notes (optional)</label>
+          <textarea
+            className="staff-textarea"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Additional notes..."
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={handleSubmit}
+            disabled={
+              create.isPending ||
+              !time.trim() ||
+              !routes.trim() ||
+              !busesOnDuty.trim()
+            }
+          >
+            {create.isPending ? "Scheduling..." : "Schedule"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const CancelShiftModal: React.FC<{
+  messageId: string;
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ messageId, onClose, toast }) => {
+  const [notes, setNotes] = useState("");
+  const cancel = useCancelScheduledShift();
+
+  const handleSubmit = () => {
+    cancel.mutate(
+      { messageId, notes: notes.trim() || undefined },
+      {
+        onSuccess: () => {
+          toast.show("Shift canceled", "success");
+          onClose();
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Cancel Shift</h2>
+        <div className="staff-modal-field">
+          <label>Notes (optional)</label>
+          <textarea
+            className="staff-textarea"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Reason for cancellation..."
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Back
+          </button>
+          <button
+            className="staff-btn staff-btn--danger"
+            onClick={handleSubmit}
+            disabled={cancel.isPending}
+          >
+            {cancel.isPending ? "Canceling..." : "Confirm Cancel"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const DelayShiftModal: React.FC<{
+  messageId: string;
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ messageId, onClose, toast }) => {
+  const [newTime, setNewTime] = useState("");
+  const [notes, setNotes] = useState("");
+  const delay = useDelayScheduledShift();
+
+  const handleSubmit = () => {
+    if (!newTime.trim()) return;
+    delay.mutate(
+      { messageId, newTime: newTime.trim(), notes: notes.trim() || undefined },
+      {
+        onSuccess: () => {
+          toast.show("Shift delayed", "success");
+          onClose();
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Delay Shift</h2>
+        <div className="staff-modal-field">
+          <label>New Time</label>
+          <input
+            className="staff-input"
+            value={newTime}
+            onChange={(e) => setNewTime(e.target.value)}
+            placeholder="e.g. today 5:00 PM"
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Notes (optional)</label>
+          <textarea
+            className="staff-textarea"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Reason for delay..."
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Back
+          </button>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={handleSubmit}
+            disabled={delay.isPending || !newTime.trim()}
+          >
+            {delay.isPending ? "Delaying..." : "Confirm Delay"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ─── My Stats Tab ──────────────────────────────────────────────────────────────
 
 const MyStatsTab: React.FC<{ discordUserId: string | null }> = ({
@@ -1685,6 +2275,7 @@ const StaffPage: React.FC = () => {
     { key: "leaderboard", label: "Leaderboard", visible: true },
     { key: "moderations", label: "Moderations", visible: true },
     { key: "loa", label: "LOA", visible: true },
+    { key: "shifts", label: "Shifts", visible: true },
     { key: "strikes", label: "Strikes", visible: isSeniorSupervisor },
     { key: "mystats", label: "My Stats", visible: true },
   ];
@@ -1741,6 +2332,13 @@ const StaffPage: React.FC = () => {
             canDecide={isSeniorSupervisor}
             canEnd={isLeadSupervisor}
             discordUserId={discordUserId}
+            toast={toast}
+          />
+        )}
+        {activeTab === "shifts" && (
+          <ShiftsTab
+            discordUserId={discordUserId}
+            isLeadSupervisor={isLeadSupervisor}
             toast={toast}
           />
         )}
