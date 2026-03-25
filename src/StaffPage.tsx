@@ -1149,7 +1149,6 @@ const StrikesTab: React.FC<{
   toast: ReturnType<typeof useToast>;
 }> = ({ canIssue, toast }) => {
   const { data, isLoading } = useStrikes();
-  const issueStrike = useIssueStrike();
   const removeStrike = useRemoveStrike();
   const [showIssue, setShowIssue] = useState(false);
 
@@ -1479,7 +1478,7 @@ const StaffPage: React.FC = () => {
   const isSupervisorPlus =
     perms?.isSupervisor || perms?.isAdmin || (perms?.administration ?? 0) >= 4;
 
-  if (!isSupervisorPlus) {
+  if (!isSupervisorPlus || !perms || !user) {
     return <Navigate to="/" replace />;
   }
 
