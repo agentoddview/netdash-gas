@@ -22,6 +22,7 @@ async function staffFetch<T>(path: string, options?: RequestInit): Promise<T> {
 export type ActiveShift = {
   discordUserId: string;
   discordDisplayName: string;
+  discordAvatarUrl: string | null;
   startedAt: string;
   durationSeconds: number;
   manual: boolean;
@@ -34,14 +35,13 @@ export type ActiveShiftsResponse = {
 export type LeaderboardEntry = {
   discordUserId: string;
   discordDisplayName: string;
+  discordAvatarUrl: string | null;
   totalSeconds: number;
   hostedShifts: number;
   quotaStatus: "pass" | "warn" | "fail";
 };
 
 export type LeaderboardResponse = {
-  window_days: number;
-  quota_hours: number;
   entries: LeaderboardEntry[];
 };
 
@@ -58,6 +58,8 @@ export type Moderation = {
   moderatorName: string;
   targetRobloxId: string;
   targetUsername: string;
+  targetAvatarUrl: string | null;
+  targetProfileUrl: string | null;
   punishment: string;
   reason: string;
   createdAt: string;
@@ -71,6 +73,9 @@ export type ModerationsResponse = {
 export type CreateModerationResponse = {
   ok: boolean;
   caseId?: number;
+  targetRobloxId?: string;
+  targetUsername?: string;
+  targetAvatarUrl?: string;
   error?: string;
 };
 
@@ -97,11 +102,21 @@ export type Strike = {
 
 export type StrikeUser = {
   discordDisplayName: string;
+  discordAvatarUrl: string | null;
+  totalStrikes: number;
   strikes: Strike[];
+};
+
+export type StrikeSupervisor = {
+  discordUserId: string;
+  discordDisplayName: string;
+  discordAvatarUrl: string | null;
+  totalStrikes: number;
 };
 
 export type StrikesResponse = {
   strikes: Record<string, StrikeUser>;
+  supervisors: StrikeSupervisor[];
 };
 
 export type ModStats = {
@@ -120,6 +135,7 @@ export type ModStats = {
 export type PresenceUser = {
   discordUserId: string;
   discordDisplayName: string;
+  discordAvatarUrl: string | null;
 };
 
 export type PresenceResponse = {
@@ -131,8 +147,8 @@ export type PresenceResponse = {
 export const getActiveShifts = () =>
   staffFetch<ActiveShiftsResponse>("/shifts/active");
 
-export const getLeaderboard = (days: number) =>
-  staffFetch<LeaderboardResponse>(`/shifts/leaderboard?days=${days}`);
+export const getLeaderboard = () =>
+  staffFetch<LeaderboardResponse>("/shifts/leaderboard");
 
 export const startShift = () =>
   staffFetch<ShiftActionResponse>("/shifts/start", { method: "POST" });

@@ -475,7 +475,16 @@ const OverviewTab: React.FC<{
             <tbody>
               {shiftsData.shifts.map((s) => (
                 <tr key={s.discordUserId}>
-                  <td>{s.discordDisplayName}</td>
+                  <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {s.discordAvatarUrl && (
+                      <img
+                        src={s.discordAvatarUrl}
+                        alt=""
+                        style={{ width: 28, height: 28, borderRadius: "50%" }}
+                      />
+                    )}
+                    {s.discordDisplayName}
+                  </td>
                   <td>
                     <LiveTimer startedAt={s.startedAt} />
                   </td>
@@ -506,8 +515,21 @@ const OverviewTab: React.FC<{
               <span
                 key={p.discordUserId}
                 className="staff-badge"
-                style={{ background: "rgba(46,204,113,0.25)", color: "#2ecc71" }}
+                style={{
+                  background: "rgba(46,204,113,0.25)",
+                  color: "#2ecc71",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                }}
               >
+                {p.discordAvatarUrl && (
+                  <img
+                    src={p.discordAvatarUrl}
+                    alt=""
+                    style={{ width: 20, height: 20, borderRadius: "50%" }}
+                  />
+                )}
                 {p.discordDisplayName}
               </span>
             ))}
@@ -521,36 +543,12 @@ const OverviewTab: React.FC<{
 // ─── Leaderboard Tab ───────────────────────────────────────────────────────────
 
 const LeaderboardTab: React.FC = () => {
-  const [days, setDays] = useState(7);
-  const { data, isLoading } = useLeaderboard(days);
+  const { data, isLoading } = useLeaderboard();
 
   return (
     <div>
       <div className="staff-card">
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12,
-          }}
-        >
-          <h3 style={{ margin: 0 }}>
-            Shift Leaderboard
-            {data ? ` (${data.quota_hours}h quota)` : ""}
-          </h3>
-          <select
-            className="staff-select"
-            style={{ width: "auto" }}
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-          >
-            <option value={7}>7 days</option>
-            <option value={14}>14 days</option>
-            <option value={30}>30 days</option>
-            <option value={60}>60 days</option>
-          </select>
-        </div>
+        <h3>Weekly Shift Leaderboard</h3>
 
         {isLoading ? (
           <p className="staff-empty">Loading...</p>
@@ -571,7 +569,16 @@ const LeaderboardTab: React.FC = () => {
               {data.entries.map((entry, i) => (
                 <tr key={entry.discordUserId}>
                   <td>{i + 1}</td>
-                  <td>{entry.discordDisplayName}</td>
+                  <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {entry.discordAvatarUrl && (
+                      <img
+                        src={entry.discordAvatarUrl}
+                        alt=""
+                        style={{ width: 32, height: 32, borderRadius: "50%" }}
+                      />
+                    )}
+                    {entry.discordDisplayName}
+                  </td>
                   <td>{formatDuration(entry.totalSeconds)}</td>
                   <td>{entry.hostedShifts}</td>
                   <td>
@@ -672,7 +679,23 @@ const ModerationsTab: React.FC<{
                   {data.moderations.map((m) => (
                     <tr key={m.caseId}>
                       <td>#{m.caseId}</td>
-                      <td>{m.targetUsername}</td>
+                      <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        {m.targetAvatarUrl && (
+                          <img
+                            src={m.targetAvatarUrl}
+                            alt=""
+                            style={{ width: 28, height: 28, borderRadius: "50%" }}
+                          />
+                        )}
+                        <a
+                          href={m.targetProfileUrl || "#"}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "var(--text)", textDecoration: "none" }}
+                        >
+                          {m.targetUsername}
+                        </a>
+                      </td>
                       <td>
                         <span
                           className="staff-badge"
@@ -765,6 +788,11 @@ const CreateModerationModal: React.FC<{
   const [robloxUser, setRobloxUser] = useState("");
   const [punishment, setPunishment] = useState(PUNISHMENT_OPTIONS[0]);
   const [reason, setReason] = useState("");
+  const [created, setCreated] = useState<{
+    caseId: number;
+    targetUsername: string;
+    targetAvatarUrl: string | null;
+  } | null>(null);
   const create = useCreateModeration();
 
   const handleSubmit = () => {
@@ -774,8 +802,11 @@ const CreateModerationModal: React.FC<{
       {
         onSuccess: (res) => {
           if (res.ok) {
-            toast.show(`Case #${res.caseId} created`, "success");
-            onClose();
+            setCreated({
+              caseId: res.caseId ?? 0,
+              targetUsername: res.targetUsername ?? robloxUser.trim(),
+              targetAvatarUrl: res.targetAvatarUrl ?? null,
+            });
           } else {
             toast.show(res.error || "Failed", "error");
           }
@@ -788,53 +819,95 @@ const CreateModerationModal: React.FC<{
   return (
     <div className="staff-modal-backdrop" onClick={onClose}>
       <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
-        <h2>New Moderation</h2>
-        <div className="staff-modal-field">
-          <label>Roblox Username</label>
-          <input
-            className="staff-input"
-            value={robloxUser}
-            onChange={(e) => setRobloxUser(e.target.value)}
-            placeholder="Enter username"
-          />
-        </div>
-        <div className="staff-modal-field">
-          <label>Punishment</label>
-          <select
-            className="staff-select"
-            value={punishment}
-            onChange={(e) => setPunishment(e.target.value)}
-          >
-            {PUNISHMENT_OPTIONS.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="staff-modal-field">
-          <label>Reason</label>
-          <textarea
-            className="staff-textarea"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="Describe the reason..."
-          />
-        </div>
-        <div className="staff-modal-actions">
-          <button className="staff-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="staff-btn staff-btn--primary"
-            onClick={handleSubmit}
-            disabled={
-              create.isPending || !robloxUser.trim() || !reason.trim()
-            }
-          >
-            {create.isPending ? "Creating..." : "Create"}
-          </button>
-        </div>
+        {created ? (
+          <>
+            <h2>Moderation Created</h2>
+            <div style={{ textAlign: "center", padding: "12px 0" }}>
+              {created.targetAvatarUrl && (
+                <img
+                  src={created.targetAvatarUrl}
+                  alt=""
+                  style={{
+                    width: 80,
+                    height: 80,
+                    borderRadius: "50%",
+                    marginBottom: 12,
+                  }}
+                />
+              )}
+              <p style={{ margin: "0 0 4px", fontWeight: 600, fontSize: 18 }}>
+                {created.targetUsername}
+              </p>
+              <p style={{ margin: "0 0 8px", color: "var(--muted)", fontSize: 13 }}>
+                Case #{created.caseId}
+              </p>
+              <span
+                className="staff-badge"
+                style={{ background: "rgba(76,169,255,0.25)", color: "#4ca9ff" }}
+              >
+                {punishment}
+              </span>
+              <p style={{ margin: "12px 0 0", fontSize: 14, color: "var(--muted)" }}>
+                {reason}
+              </p>
+            </div>
+            <div className="staff-modal-actions">
+              <button className="staff-btn staff-btn--primary" onClick={onClose}>
+                Done
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2>New Moderation</h2>
+            <div className="staff-modal-field">
+              <label>Roblox Username</label>
+              <input
+                className="staff-input"
+                value={robloxUser}
+                onChange={(e) => setRobloxUser(e.target.value)}
+                placeholder="Enter username"
+              />
+            </div>
+            <div className="staff-modal-field">
+              <label>Punishment</label>
+              <select
+                className="staff-select"
+                value={punishment}
+                onChange={(e) => setPunishment(e.target.value)}
+              >
+                {PUNISHMENT_OPTIONS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="staff-modal-field">
+              <label>Reason</label>
+              <textarea
+                className="staff-textarea"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Describe the reason..."
+              />
+            </div>
+            <div className="staff-modal-actions">
+              <button className="staff-btn" onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                className="staff-btn staff-btn--primary"
+                onClick={handleSubmit}
+                disabled={
+                  create.isPending || !robloxUser.trim() || !reason.trim()
+                }
+              >
+                {create.isPending ? "Creating..." : "Create"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -914,10 +987,17 @@ const EditModerationModal: React.FC<{
 const LOATab: React.FC<{
   canDecide: boolean;
   canEnd: boolean;
+  discordUserId: string | null;
   toast: ReturnType<typeof useToast>;
-}> = ({ canDecide, canEnd, toast }) => {
-  const [statusFilter, setStatusFilter] = useState<string>("");
+}> = ({ canDecide, canEnd, discordUserId, toast }) => {
+  const [statusFilter, setStatusFilter] = useState<string>("active");
   const { data, isLoading } = useLoas(statusFilter || undefined);
+
+  const myActiveLoa = data?.loas.find(
+    (l) =>
+      l.discordUserId === discordUserId &&
+      (l.status === "approved" || l.status === "pending")
+  );
   const [showRequest, setShowRequest] = useState(false);
   const decideLoa = useDecideLoa();
   const endLoaEarly = useEndLoaEarly();
@@ -955,12 +1035,24 @@ const LOATab: React.FC<{
             alignItems: "center",
           }}
         >
+          {myActiveLoa && (
+            <span
+              className="staff-badge"
+              style={{
+                background: `${LOA_STATUS_COLORS[myActiveLoa.status]}30`,
+                color: LOA_STATUS_COLORS[myActiveLoa.status],
+              }}
+            >
+              You are on LOA ({myActiveLoa.status})
+            </span>
+          )}
           <select
             className="staff-select"
             style={{ width: "auto" }}
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
+            <option value="active">Active</option>
             <option value="">All Statuses</option>
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
@@ -1144,6 +1236,13 @@ const RequestLOAModal: React.FC<{
 
 // ─── Strikes Tab ───────────────────────────────────────────────────────────────
 
+const STRIKE_COUNT_COLORS: Record<number, string> = {
+  0: "#2ecc71",
+  1: "#f39c12",
+  2: "#e67e22",
+  3: "#e74c3c",
+};
+
 const StrikesTab: React.FC<{
   canIssue: boolean;
   toast: ReturnType<typeof useToast>;
@@ -1169,6 +1268,7 @@ const StrikesTab: React.FC<{
 
   return (
     <div>
+      {/* Supervisor summary grid */}
       <div className="staff-card">
         <div
           style={{
@@ -1178,7 +1278,7 @@ const StrikesTab: React.FC<{
             marginBottom: 12,
           }}
         >
-          <h3 style={{ margin: 0 }}>Supervisor Strikes</h3>
+          <h3 style={{ margin: 0 }}>Supervisor Overview</h3>
           {canIssue && (
             <button
               className="staff-btn staff-btn--primary"
@@ -1191,9 +1291,83 @@ const StrikesTab: React.FC<{
 
         {isLoading ? (
           <p className="staff-empty">Loading...</p>
-        ) : !entries.length ? (
-          <p className="staff-empty">No strikes on record</p>
+        ) : !data?.supervisors?.length ? (
+          <p className="staff-empty">No supervisors found</p>
         ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+              gap: 10,
+            }}
+          >
+            {data.supervisors.map((sup) => {
+              const count = sup.totalStrikes ?? 0;
+              const color = STRIKE_COUNT_COLORS[Math.min(count, 3)] ?? "#e74c3c";
+              return (
+                <div
+                  key={sup.discordUserId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    border: "1px solid var(--border)",
+                    background: "rgba(255,255,255,0.02)",
+                  }}
+                >
+                  {sup.discordAvatarUrl ? (
+                    <img
+                      src={sup.discordAvatarUrl}
+                      alt=""
+                      style={{ width: 32, height: 32, borderRadius: "50%", flexShrink: 0 }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: "50%",
+                        background: "rgba(255,255,255,0.1)",
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 500,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {sup.discordDisplayName}
+                    </div>
+                  </div>
+                  <span
+                    className="staff-badge"
+                    style={{
+                      background: `${color}30`,
+                      color,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {count}/3
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Detailed strike table */}
+      {entries.length > 0 && (
+        <div className="staff-card">
+          <h3>Strike Details</h3>
           <div style={{ overflowX: "auto" }}>
             <table className="staff-table">
               <thead>
@@ -1209,7 +1383,16 @@ const StrikesTab: React.FC<{
                 {entries.flatMap((user) =>
                   user.strikes.map((strike) => (
                     <tr key={`${user.userId}-${strike.strikeNumber}`}>
-                      <td>{user.discordDisplayName}</td>
+                      <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        {user.discordAvatarUrl && (
+                          <img
+                            src={user.discordAvatarUrl}
+                            alt=""
+                            style={{ width: 28, height: 28, borderRadius: "50%" }}
+                          />
+                        )}
+                        {user.discordDisplayName}
+                      </td>
                       <td>
                         <span
                           className="staff-badge"
@@ -1263,8 +1446,8 @@ const StrikesTab: React.FC<{
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {showIssue && (
         <IssueStrikeModal
@@ -1407,50 +1590,50 @@ const MyStatsTab: React.FC<{ discordUserId: string | null }> = ({
           >
             <div className="staff-stat">
               <span className="staff-stat-label">Total Moderations</span>
-              <span className="staff-stat-value">{data.totalModerations}</span>
+              <span className="staff-stat-value">{data.totalModerations ?? 0}</span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">Individuals Moderated</span>
               <span className="staff-stat-value">
-                {data.moderatedIndividuals}
+                {data.moderatedIndividuals ?? 0}
               </span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">Shifts Completed</span>
-              <span className="staff-stat-value">{data.shiftCount}</span>
+              <span className="staff-stat-value">{data.shiftCount ?? 0}</span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">Total Shift Time</span>
               <span className="staff-stat-value">
-                {formatDuration(data.shiftTotalSeconds)}
+                {formatDuration(data.shiftTotalSeconds ?? 0)}
               </span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">Average Shift</span>
               <span className="staff-stat-value">
-                {formatDuration(data.shiftAvgSeconds)}
+                {formatDuration(data.shiftAvgSeconds ?? 0)}
               </span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">Hosted Shifts</span>
-              <span className="staff-stat-value">{data.hostedShifts}</span>
+              <span className="staff-stat-value">{data.hostedShifts ?? 0}</span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">LOAs Accepted</span>
-              <span className="staff-stat-value">{data.loaAccepted}</span>
+              <span className="staff-stat-value">{data.loaAccepted ?? 0}</span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">LOAs Denied</span>
-              <span className="staff-stat-value">{data.loaDenied}</span>
+              <span className="staff-stat-value">{data.loaDenied ?? 0}</span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">LOAs Pending</span>
-              <span className="staff-stat-value">{data.loaPending}</span>
+              <span className="staff-stat-value">{data.loaPending ?? 0}</span>
             </div>
             <div className="staff-stat">
               <span className="staff-stat-label">Total LOA Duration</span>
               <span className="staff-stat-value">
-                {formatDuration(data.loaDurationSeconds)}
+                {formatDuration(data.loaDurationSeconds ?? 0)}
               </span>
             </div>
           </div>
@@ -1557,6 +1740,7 @@ const StaffPage: React.FC = () => {
           <LOATab
             canDecide={isSeniorSupervisor}
             canEnd={isLeadSupervisor}
+            discordUserId={discordUserId}
             toast={toast}
           />
         )}

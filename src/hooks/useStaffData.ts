@@ -9,10 +9,10 @@ export function useActiveShifts() {
   });
 }
 
-export function useLeaderboard(days: number) {
+export function useLeaderboard() {
   return useQuery({
-    queryKey: ["staff", "leaderboard", days],
-    queryFn: () => staffApi.getLeaderboard(days),
+    queryKey: ["staff", "leaderboard"],
+    queryFn: staffApi.getLeaderboard,
     refetchInterval: 30000,
   });
 }
