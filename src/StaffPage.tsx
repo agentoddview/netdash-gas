@@ -1,3 +1,1475 @@
+import React, { useState, useMemo } from "react";
+import { Navigate } from "react-router-dom";
+import AppShell from "./components/AppShell";
+import { globalStyles } from "./dashboard";
+import { useAuth } from "./AuthGate";
+import {
+  useActiveShifts,
+  useLeaderboard,
+  useStartShift,
+  useEndShift,
+  useModerations,
+  useCreateModeration,
+  useEditModeration,
+  useLoas,
+  useRequestLoa,
+  useDecideLoa,
+  useEndLoaEarly,
+  useStrikes,
+  useIssueStrike,
+  useRemoveStrike,
+  useModStats,
+  usePresence,
+} from "./hooks/useStaffData";
+
+type StaffTab =
+  | "overview"
+  | "leaderboard"
+  | "moderations"
+  | "loa"
+  | "strikes"
+  | "mystats";
+
+const PUNISHMENT_OPTIONS = [
+  "Warning",
+  "Mute",
+  "Kick",
+  "Server Ban",
+  "Time Ban",
+  "Global Ban",
+];
+
+const LOA_STATUS_COLORS: Record<string, string> = {
+  pending: "#f39c12",
+  approved: "#2ecc71",
+  denied: "#e74c3c",
+  ended: "#95a5a6",
+};
+
+const QUOTA_COLORS: Record<string, string> = {
+  pass: "#2ecc71",
+  warn: "#f39c12",
+  fail: "#e74c3c",
+};
+
+const QUOTA_ICONS: Record<string, string> = {
+  pass: "\u2705",
+  warn: "\ud83d\udfe8",
+  fail: "\u274c",
+};
+
+function formatDuration(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleString();
+}
+
+// ─── Styles ────────────────────────────────────────────────────────────────────
+
+const staffStyles = `
+  .staff-page { max-width: 1200px; margin: 0 auto; }
+
+  .staff-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 20px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .staff-tabs::-webkit-scrollbar { display: none; }
+
+  .staff-tab {
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.04);
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: inherit;
+  }
+  .staff-tab--active {
+    background: rgba(76, 169, 255, 0.18);
+    border-color: rgba(76, 169, 255, 0.6);
+  }
+
+  .staff-card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-strong));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: var(--shadow);
+    margin-bottom: 16px;
+  }
+
+  .staff-card h3 {
+    margin: 0 0 12px 0;
+    font-size: 15px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .staff-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .staff-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .staff-stat-label {
+    font-size: 12px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .staff-stat-value {
+    font-size: 28px;
+    font-weight: 700;
+  }
+
+  .staff-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .staff-table th {
+    text-align: left;
+    padding: 10px 12px;
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .staff-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .staff-table tbody tr:hover {
+    background: rgba(255,255,255,0.03);
+  }
+
+  .staff-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .staff-btn {
+    padding: 8px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.06);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    transition: background 0.15s;
+  }
+  .staff-btn:hover { background: rgba(255,255,255,0.12); }
+  .staff-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .staff-btn--primary {
+    background: rgba(76, 169, 255, 0.2);
+    border-color: rgba(76, 169, 255, 0.5);
+  }
+  .staff-btn--primary:hover { background: rgba(76, 169, 255, 0.3); }
+
+  .staff-btn--danger {
+    background: rgba(231, 76, 60, 0.2);
+    border-color: rgba(231, 76, 60, 0.5);
+  }
+  .staff-btn--danger:hover { background: rgba(231, 76, 60, 0.3); }
+
+  .staff-btn--success {
+    background: rgba(46, 204, 113, 0.2);
+    border-color: rgba(46, 204, 113, 0.5);
+  }
+  .staff-btn--success:hover { background: rgba(46, 204, 113, 0.3); }
+
+  .staff-input, .staff-select, .staff-textarea {
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05);
+    color: var(--text);
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    width: 100%;
+  }
+  .staff-input:focus, .staff-select:focus, .staff-textarea:focus {
+    border-color: rgba(76, 169, 255, 0.5);
+  }
+  .staff-textarea { min-height: 80px; resize: vertical; }
+
+  .staff-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    display: grid;
+    place-items: center;
+    z-index: 1000;
+    padding: 16px;
+  }
+  .staff-modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    width: min(100%, 480px);
+    box-shadow: var(--shadow);
+  }
+  .staff-modal h2 {
+    margin: 0 0 16px 0;
+    font-size: 20px;
+  }
+  .staff-modal-field {
+    margin-bottom: 14px;
+  }
+  .staff-modal-field label {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .staff-modal-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 18px;
+  }
+
+  .staff-toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    padding: 12px 20px;
+    border-radius: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    z-index: 2000;
+    font-size: 14px;
+    max-width: 360px;
+  }
+  .staff-toast--error {
+    border-color: rgba(231, 76, 60, 0.5);
+    color: #e74c3c;
+  }
+  .staff-toast--success {
+    border-color: rgba(46, 204, 113, 0.5);
+    color: #2ecc71;
+  }
+
+  .staff-empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 32px 16px;
+    font-size: 14px;
+  }
+
+  .staff-pagination {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    margin-top: 12px;
+  }
+
+  .staff-role-badge {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 8px;
+  }
+
+  .staff-shift-timer {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .staff-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  @media (max-width: 768px) {
+    .staff-grid { grid-template-columns: 1fr; }
+    .staff-table { font-size: 13px; }
+    .staff-table th, .staff-table td { padding: 8px 6px; }
+    .staff-card { padding: 14px; }
+  }
+`;
+
+// ─── Toast Component ───────────────────────────────────────────────────────────
+
+function useToast() {
+  const [toast, setToast] = useState<{
+    message: string;
+    type: "error" | "success";
+  } | null>(null);
+
+  const show = (message: string, type: "error" | "success") => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const el = toast ? (
+    <div className={`staff-toast staff-toast--${toast.type}`}>
+      {toast.message}
+    </div>
+  ) : null;
+
+  return { show, el };
+}
+
+// ─── Live Timer ────────────────────────────────────────────────────────────────
+
+const LiveTimer: React.FC<{ startedAt: string }> = ({ startedAt }) => {
+  const [, setTick] = useState(0);
+  React.useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const elapsed = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)
+  );
+  return <span className="staff-shift-timer">{formatDuration(elapsed)}</span>;
+};
+
+// ─── Overview Tab ──────────────────────────────────────────────────────────────
+
+const OverviewTab: React.FC<{
+  discordUserId: string | null;
+  toast: ReturnType<typeof useToast>;
+}> = ({ discordUserId, toast }) => {
+  const { data: shiftsData, isLoading: shiftsLoading } = useActiveShifts();
+  const { data: presenceData, isLoading: presenceLoading } = usePresence();
+  const { data: loasData } = useLoas("pending");
+  const startShift = useStartShift();
+  const endShift = useEndShift();
+
+  const myShift = shiftsData?.shifts.find(
+    (s) => s.discordUserId === discordUserId
+  );
+
+  const handleStart = () => {
+    startShift.mutate(undefined, {
+      onSuccess: (res) => {
+        if (!res.ok) toast.show(res.error || "Failed to start shift", "error");
+        else toast.show("Shift started!", "success");
+      },
+      onError: (err) => toast.show(err.message, "error"),
+    });
+  };
+
+  const handleEnd = () => {
+    endShift.mutate(undefined, {
+      onSuccess: (res) => {
+        if (!res.ok) toast.show(res.error || "Failed to end shift", "error");
+        else
+          toast.show(
+            `Shift ended (${formatDuration(res.durationSeconds ?? 0)})`,
+            "success"
+          );
+      },
+      onError: (err) => toast.show(err.message, "error"),
+    });
+  };
+
+  return (
+    <div className="staff-grid">
+      {/* My Shift */}
+      <div className="staff-card">
+        <h3>My Shift</h3>
+        {myShift ? (
+          <div>
+            <p style={{ margin: "0 0 8px" }}>
+              On shift for <LiveTimer startedAt={myShift.startedAt} />
+            </p>
+            <button
+              className="staff-btn staff-btn--danger"
+              onClick={handleEnd}
+              disabled={endShift.isPending}
+            >
+              {endShift.isPending ? "Ending..." : "End Shift"}
+            </button>
+          </div>
+        ) : (
+          <div>
+            <p style={{ margin: "0 0 8px", color: "var(--muted)" }}>
+              Not on shift
+            </p>
+            <button
+              className="staff-btn staff-btn--success"
+              onClick={handleStart}
+              disabled={startShift.isPending}
+            >
+              {startShift.isPending ? "Starting..." : "Start Shift"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Quick Stats */}
+      <div className="staff-card">
+        <h3>Quick Stats</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="staff-stat">
+            <span className="staff-stat-label">Active Shifts</span>
+            <span className="staff-stat-value">
+              {shiftsLoading ? "-" : (shiftsData?.shifts.length ?? 0)}
+            </span>
+          </div>
+          <div className="staff-stat">
+            <span className="staff-stat-label">In Game</span>
+            <span className="staff-stat-value">
+              {presenceLoading ? "-" : (presenceData?.inGame.length ?? 0)}
+            </span>
+          </div>
+          <div className="staff-stat">
+            <span className="staff-stat-label">Pending LOAs</span>
+            <span className="staff-stat-value">
+              {loasData?.loas.length ?? 0}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Active Shifts */}
+      <div className="staff-card" style={{ gridColumn: "1 / -1" }}>
+        <h3>Active Shifts</h3>
+        {shiftsLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !shiftsData?.shifts.length ? (
+          <p className="staff-empty">No active shifts</p>
+        ) : (
+          <table className="staff-table">
+            <thead>
+              <tr>
+                <th>Staff Member</th>
+                <th>Duration</th>
+                <th>Type</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shiftsData.shifts.map((s) => (
+                <tr key={s.discordUserId}>
+                  <td>{s.discordDisplayName}</td>
+                  <td>
+                    <LiveTimer startedAt={s.startedAt} />
+                  </td>
+                  <td>{s.manual ? "Manual" : "Auto"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* In-Game Presence */}
+      <div className="staff-card" style={{ gridColumn: "1 / -1" }}>
+        <h3>In-Game Presence</h3>
+        {presenceLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !presenceData?.inGame.length ? (
+          <p className="staff-empty">No staff in-game</p>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            {presenceData.inGame.map((p) => (
+              <span
+                key={p.discordUserId}
+                className="staff-badge"
+                style={{ background: "rgba(46,204,113,0.25)", color: "#2ecc71" }}
+              >
+                {p.discordDisplayName}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Leaderboard Tab ───────────────────────────────────────────────────────────
+
+const LeaderboardTab: React.FC = () => {
+  const [days, setDays] = useState(7);
+  const { data, isLoading } = useLeaderboard(days);
+
+  return (
+    <div>
+      <div className="staff-card">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>
+            Shift Leaderboard
+            {data ? ` (${data.quota_hours}h quota)` : ""}
+          </h3>
+          <select
+            className="staff-select"
+            style={{ width: "auto" }}
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            <option value={7}>7 days</option>
+            <option value={14}>14 days</option>
+            <option value={30}>30 days</option>
+            <option value={60}>60 days</option>
+          </select>
+        </div>
+
+        {isLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !data?.entries.length ? (
+          <p className="staff-empty">No leaderboard data</p>
+        ) : (
+          <table className="staff-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Total Time</th>
+                <th>Hosted</th>
+                <th>Quota</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.entries.map((entry, i) => (
+                <tr key={entry.discordUserId}>
+                  <td>{i + 1}</td>
+                  <td>{entry.discordDisplayName}</td>
+                  <td>{formatDuration(entry.totalSeconds)}</td>
+                  <td>{entry.hostedShifts}</td>
+                  <td>
+                    <span
+                      style={{
+                        color: QUOTA_COLORS[entry.quotaStatus],
+                        fontWeight: 600,
+                      }}
+                    >
+                      {QUOTA_ICONS[entry.quotaStatus]}{" "}
+                      {entry.quotaStatus.charAt(0).toUpperCase() +
+                        entry.quotaStatus.slice(1)}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Moderations Tab ───────────────────────────────────────────────────────────
+
+const ModerationsTab: React.FC<{
+  canEdit: boolean;
+  toast: ReturnType<typeof useToast>;
+}> = ({ canEdit, toast }) => {
+  const [search, setSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const limit = 20;
+  const { data, isLoading } = useModerations({
+    robloxUser: searchQuery || undefined,
+    limit,
+    offset: page * limit,
+  });
+  const [showCreate, setShowCreate] = useState(false);
+  const [editingCase, setEditingCase] = useState<number | null>(null);
+
+  const handleSearch = () => {
+    setPage(0);
+    setSearchQuery(search);
+  };
+
+  return (
+    <div>
+      <div className="staff-card">
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            marginBottom: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <input
+            className="staff-input"
+            style={{ flex: 1, minWidth: 200 }}
+            placeholder="Search by Roblox username..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+          />
+          <button className="staff-btn" onClick={handleSearch}>
+            Search
+          </button>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={() => setShowCreate(true)}
+          >
+            New Moderation
+          </button>
+        </div>
+
+        {isLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !data?.moderations.length ? (
+          <p className="staff-empty">No moderations found</p>
+        ) : (
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="staff-table">
+                <thead>
+                  <tr>
+                    <th>Case</th>
+                    <th>Target</th>
+                    <th>Punishment</th>
+                    <th>Reason</th>
+                    <th>Moderator</th>
+                    <th>Date</th>
+                    {canEdit && <th></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.moderations.map((m) => (
+                    <tr key={m.caseId}>
+                      <td>#{m.caseId}</td>
+                      <td>{m.targetUsername}</td>
+                      <td>
+                        <span
+                          className="staff-badge"
+                          style={{ background: "rgba(76,169,255,0.25)", color: "#4ca9ff" }}
+                        >
+                          {m.punishment}
+                        </span>
+                      </td>
+                      <td
+                        style={{
+                          maxWidth: 200,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={m.reason}
+                      >
+                        {m.reason}
+                      </td>
+                      <td>{m.moderatorName}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        {formatDate(m.createdAt)}
+                      </td>
+                      {canEdit && (
+                        <td>
+                          <button
+                            className="staff-btn"
+                            style={{ padding: "4px 10px", fontSize: 12 }}
+                            onClick={() => setEditingCase(m.caseId)}
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="staff-pagination">
+              <button
+                className="staff-btn"
+                disabled={page === 0}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                Previous
+              </button>
+              <span style={{ color: "var(--muted)", fontSize: 13 }}>
+                Page {page + 1}
+                {data.total
+                  ? ` of ${Math.ceil(data.total / limit)}`
+                  : ""}
+              </span>
+              <button
+                className="staff-btn"
+                disabled={
+                  !data.total || (page + 1) * limit >= data.total
+                }
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {showCreate && (
+        <CreateModerationModal
+          onClose={() => setShowCreate(false)}
+          toast={toast}
+        />
+      )}
+      {editingCase !== null && (
+        <EditModerationModal
+          caseId={editingCase}
+          existing={data?.moderations.find((m) => m.caseId === editingCase)}
+          onClose={() => setEditingCase(null)}
+          toast={toast}
+        />
+      )}
+    </div>
+  );
+};
+
+const CreateModerationModal: React.FC<{
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ onClose, toast }) => {
+  const [robloxUser, setRobloxUser] = useState("");
+  const [punishment, setPunishment] = useState(PUNISHMENT_OPTIONS[0]);
+  const [reason, setReason] = useState("");
+  const create = useCreateModeration();
+
+  const handleSubmit = () => {
+    if (!robloxUser.trim() || !reason.trim()) return;
+    create.mutate(
+      { robloxUser: robloxUser.trim(), punishment, reason: reason.trim() },
+      {
+        onSuccess: (res) => {
+          if (res.ok) {
+            toast.show(`Case #${res.caseId} created`, "success");
+            onClose();
+          } else {
+            toast.show(res.error || "Failed", "error");
+          }
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>New Moderation</h2>
+        <div className="staff-modal-field">
+          <label>Roblox Username</label>
+          <input
+            className="staff-input"
+            value={robloxUser}
+            onChange={(e) => setRobloxUser(e.target.value)}
+            placeholder="Enter username"
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Punishment</label>
+          <select
+            className="staff-select"
+            value={punishment}
+            onChange={(e) => setPunishment(e.target.value)}
+          >
+            {PUNISHMENT_OPTIONS.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="staff-modal-field">
+          <label>Reason</label>
+          <textarea
+            className="staff-textarea"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Describe the reason..."
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={handleSubmit}
+            disabled={
+              create.isPending || !robloxUser.trim() || !reason.trim()
+            }
+          >
+            {create.isPending ? "Creating..." : "Create"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const EditModerationModal: React.FC<{
+  caseId: number;
+  existing?: { punishment: string; reason: string };
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ caseId, existing, onClose, toast }) => {
+  const [punishment, setPunishment] = useState(
+    existing?.punishment || PUNISHMENT_OPTIONS[0]
+  );
+  const [reason, setReason] = useState(existing?.reason || "");
+  const edit = useEditModeration();
+
+  const handleSubmit = () => {
+    if (!reason.trim()) return;
+    edit.mutate(
+      { caseId, data: { punishment, reason: reason.trim() } },
+      {
+        onSuccess: () => {
+          toast.show(`Case #${caseId} updated`, "success");
+          onClose();
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Edit Case #{caseId}</h2>
+        <div className="staff-modal-field">
+          <label>Punishment</label>
+          <select
+            className="staff-select"
+            value={punishment}
+            onChange={(e) => setPunishment(e.target.value)}
+          >
+            {PUNISHMENT_OPTIONS.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="staff-modal-field">
+          <label>Reason</label>
+          <textarea
+            className="staff-textarea"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={handleSubmit}
+            disabled={edit.isPending || !reason.trim()}
+          >
+            {edit.isPending ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── LOA Tab ───────────────────────────────────────────────────────────────────
+
+const LOATab: React.FC<{
+  canDecide: boolean;
+  canEnd: boolean;
+  toast: ReturnType<typeof useToast>;
+}> = ({ canDecide, canEnd, toast }) => {
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const { data, isLoading } = useLoas(statusFilter || undefined);
+  const [showRequest, setShowRequest] = useState(false);
+  const decideLoa = useDecideLoa();
+  const endLoaEarly = useEndLoaEarly();
+
+  const handleDecide = (id: number, decision: string) => {
+    decideLoa.mutate(
+      { id, decision },
+      {
+        onSuccess: () =>
+          toast.show(
+            `LOA ${decision === "approved" ? "approved" : "denied"}`,
+            "success"
+          ),
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  const handleEnd = (id: number) => {
+    endLoaEarly.mutate(id, {
+      onSuccess: () => toast.show("LOA ended early", "success"),
+      onError: (err) => toast.show(err.message, "error"),
+    });
+  };
+
+  return (
+    <div>
+      <div className="staff-card">
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            marginBottom: 16,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+        >
+          <select
+            className="staff-select"
+            style={{ width: "auto" }}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="denied">Denied</option>
+            <option value="ended">Ended</option>
+          </select>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={() => setShowRequest(true)}
+          >
+            Request LOA
+          </button>
+        </div>
+
+        {isLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !data?.loas.length ? (
+          <p className="staff-empty">No LOAs found</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th>Staff Member</th>
+                  <th>Reason</th>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Status</th>
+                  {(canDecide || canEnd) && <th>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {data.loas.map((loa) => (
+                  <tr key={loa.id}>
+                    <td>{loa.discordDisplayName}</td>
+                    <td
+                      style={{
+                        maxWidth: 200,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={loa.reason}
+                    >
+                      {loa.reason}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>{loa.startDate}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{loa.endDate}</td>
+                    <td>
+                      <span
+                        className="staff-badge"
+                        style={{
+                          background: `${LOA_STATUS_COLORS[loa.status]}30`,
+                          color: LOA_STATUS_COLORS[loa.status],
+                        }}
+                      >
+                        {loa.status.charAt(0).toUpperCase() +
+                          loa.status.slice(1)}
+                      </span>
+                    </td>
+                    {(canDecide || canEnd) && (
+                      <td>
+                        <div className="staff-inline">
+                          {canDecide && loa.status === "pending" && (
+                            <>
+                              <button
+                                className="staff-btn staff-btn--success"
+                                style={{ padding: "4px 10px", fontSize: 12 }}
+                                onClick={() =>
+                                  handleDecide(loa.id, "approved")
+                                }
+                                disabled={decideLoa.isPending}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                className="staff-btn staff-btn--danger"
+                                style={{ padding: "4px 10px", fontSize: 12 }}
+                                onClick={() =>
+                                  handleDecide(loa.id, "denied")
+                                }
+                                disabled={decideLoa.isPending}
+                              >
+                                Deny
+                              </button>
+                            </>
+                          )}
+                          {canEnd && loa.status === "approved" && (
+                            <button
+                              className="staff-btn staff-btn--danger"
+                              style={{ padding: "4px 10px", fontSize: 12 }}
+                              onClick={() => handleEnd(loa.id)}
+                              disabled={endLoaEarly.isPending}
+                            >
+                              End Early
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {showRequest && (
+        <RequestLOAModal
+          onClose={() => setShowRequest(false)}
+          toast={toast}
+        />
+      )}
+    </div>
+  );
+};
+
+const RequestLOAModal: React.FC<{
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ onClose, toast }) => {
+  const [days, setDays] = useState(1);
+  const [reason, setReason] = useState("");
+  const request = useRequestLoa();
+
+  const handleSubmit = () => {
+    if (!reason.trim() || days < 1) return;
+    request.mutate(
+      { days, reason: reason.trim() },
+      {
+        onSuccess: () => {
+          toast.show("LOA requested", "success");
+          onClose();
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Request Leave of Absence</h2>
+        <div className="staff-modal-field">
+          <label>Duration (days)</label>
+          <input
+            type="number"
+            className="staff-input"
+            min={1}
+            max={90}
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Reason</label>
+          <textarea
+            className="staff-textarea"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Why do you need this LOA?"
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="staff-btn staff-btn--primary"
+            onClick={handleSubmit}
+            disabled={request.isPending || !reason.trim() || days < 1}
+          >
+            {request.isPending ? "Submitting..." : "Submit"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Strikes Tab ───────────────────────────────────────────────────────────────
+
+const StrikesTab: React.FC<{
+  canIssue: boolean;
+  toast: ReturnType<typeof useToast>;
+}> = ({ canIssue, toast }) => {
+  const { data, isLoading } = useStrikes();
+  const issueStrike = useIssueStrike();
+  const removeStrike = useRemoveStrike();
+  const [showIssue, setShowIssue] = useState(false);
+
+  const entries = useMemo(() => {
+    if (!data?.strikes) return [];
+    return Object.entries(data.strikes).map(([userId, user]) => ({
+      userId,
+      ...user,
+    }));
+  }, [data]);
+
+  const handleRemove = (userId: string) => {
+    removeStrike.mutate(userId, {
+      onSuccess: () => toast.show("Strike removed", "success"),
+      onError: (err) => toast.show(err.message, "error"),
+    });
+  };
+
+  return (
+    <div>
+      <div className="staff-card">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>Supervisor Strikes</h3>
+          {canIssue && (
+            <button
+              className="staff-btn staff-btn--primary"
+              onClick={() => setShowIssue(true)}
+            >
+              Issue Strike
+            </button>
+          )}
+        </div>
+
+        {isLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : !entries.length ? (
+          <p className="staff-empty">No strikes on record</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="staff-table">
+              <thead>
+                <tr>
+                  <th>Staff Member</th>
+                  <th>Strike #</th>
+                  <th>Reason</th>
+                  <th>Date</th>
+                  {canIssue && <th></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {entries.flatMap((user) =>
+                  user.strikes.map((strike) => (
+                    <tr key={`${user.userId}-${strike.strikeNumber}`}>
+                      <td>{user.discordDisplayName}</td>
+                      <td>
+                        <span
+                          className="staff-badge"
+                          style={{
+                            background:
+                              strike.strikeNumber >= 3
+                                ? "rgba(231,76,60,0.25)"
+                                : strike.strikeNumber >= 2
+                                  ? "rgba(243,156,18,0.25)"
+                                  : "rgba(76,169,255,0.25)",
+                            color:
+                              strike.strikeNumber >= 3
+                                ? "#e74c3c"
+                                : strike.strikeNumber >= 2
+                                  ? "#f39c12"
+                                  : "#4ca9ff",
+                          }}
+                        >
+                          {strike.strikeNumber}/3
+                        </span>
+                      </td>
+                      <td
+                        style={{
+                          maxWidth: 200,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={strike.reason}
+                      >
+                        {strike.reason}
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        {formatDate(strike.createdAt)}
+                      </td>
+                      {canIssue && (
+                        <td>
+                          <button
+                            className="staff-btn staff-btn--danger"
+                            style={{ padding: "4px 10px", fontSize: 12 }}
+                            onClick={() => handleRemove(user.userId)}
+                            disabled={removeStrike.isPending}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {showIssue && (
+        <IssueStrikeModal
+          onClose={() => setShowIssue(false)}
+          toast={toast}
+        />
+      )}
+    </div>
+  );
+};
+
+const IssueStrikeModal: React.FC<{
+  onClose: () => void;
+  toast: ReturnType<typeof useToast>;
+}> = ({ onClose, toast }) => {
+  const [discordUserId, setDiscordUserId] = useState("");
+  const [reason, setReason] = useState("");
+  const issue = useIssueStrike();
+
+  const handleSubmit = () => {
+    if (!discordUserId.trim() || !reason.trim()) return;
+    issue.mutate(
+      { discordUserId: discordUserId.trim(), reason: reason.trim() },
+      {
+        onSuccess: () => {
+          toast.show("Strike issued", "success");
+          onClose();
+        },
+        onError: (err) => toast.show(err.message, "error"),
+      }
+    );
+  };
+
+  return (
+    <div className="staff-modal-backdrop" onClick={onClose}>
+      <div className="staff-modal" onClick={(e) => e.stopPropagation()}>
+        <h2>Issue Strike</h2>
+        <div className="staff-modal-field">
+          <label>Discord User ID</label>
+          <input
+            className="staff-input"
+            value={discordUserId}
+            onChange={(e) => setDiscordUserId(e.target.value)}
+            placeholder="Enter Discord user ID"
+          />
+        </div>
+        <div className="staff-modal-field">
+          <label>Reason</label>
+          <textarea
+            className="staff-textarea"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Reason for the strike..."
+          />
+        </div>
+        <div className="staff-modal-actions">
+          <button className="staff-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="staff-btn staff-btn--danger"
+            onClick={handleSubmit}
+            disabled={
+              issue.isPending ||
+              !discordUserId.trim() ||
+              !reason.trim()
+            }
+          >
+            {issue.isPending ? "Issuing..." : "Issue Strike"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── My Stats Tab ──────────────────────────────────────────────────────────────
+
+const MyStatsTab: React.FC<{ discordUserId: string | null }> = ({
+  discordUserId,
+}) => {
+  const [lookupId, setLookupId] = useState("");
+  const [targetId, setTargetId] = useState<string | null>(discordUserId);
+  const { data, isLoading, error } = useModStats(targetId);
+
+  const handleLookup = () => {
+    if (lookupId.trim()) setTargetId(lookupId.trim());
+  };
+
+  return (
+    <div>
+      <div className="staff-card">
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            marginBottom: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <input
+            className="staff-input"
+            style={{ flex: 1, minWidth: 200 }}
+            placeholder="Look up Discord user ID..."
+            value={lookupId}
+            onChange={(e) => setLookupId(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleLookup()}
+          />
+          <button className="staff-btn" onClick={handleLookup}>
+            Look Up
+          </button>
+          {discordUserId && targetId !== discordUserId && (
+            <button
+              className="staff-btn"
+              onClick={() => {
+                setTargetId(discordUserId);
+                setLookupId("");
+              }}
+            >
+              Back to My Stats
+            </button>
+          )}
+        </div>
+
+        {isLoading ? (
+          <p className="staff-empty">Loading...</p>
+        ) : error ? (
+          <p className="staff-empty" style={{ color: "#e74c3c" }}>
+            {error.message}
+          </p>
+        ) : !data ? (
+          <p className="staff-empty">No stats available</p>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 16,
+            }}
+          >
+            <div className="staff-stat">
+              <span className="staff-stat-label">Total Moderations</span>
+              <span className="staff-stat-value">{data.totalModerations}</span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">Individuals Moderated</span>
+              <span className="staff-stat-value">
+                {data.moderatedIndividuals}
+              </span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">Shifts Completed</span>
+              <span className="staff-stat-value">{data.shiftCount}</span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">Total Shift Time</span>
+              <span className="staff-stat-value">
+                {formatDuration(data.shiftTotalSeconds)}
+              </span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">Average Shift</span>
+              <span className="staff-stat-value">
+                {formatDuration(data.shiftAvgSeconds)}
+              </span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">Hosted Shifts</span>
+              <span className="staff-stat-value">{data.hostedShifts}</span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">LOAs Accepted</span>
+              <span className="staff-stat-value">{data.loaAccepted}</span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">LOAs Denied</span>
+              <span className="staff-stat-value">{data.loaDenied}</span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">LOAs Pending</span>
+              <span className="staff-stat-value">{data.loaPending}</span>
+            </div>
+            <div className="staff-stat">
+              <span className="staff-stat-label">Total LOA Duration</span>
+              <span className="staff-stat-value">
+                {formatDuration(data.loaDurationSeconds)}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ─── Main Page ─────────────────────────────────────────────────────────────────
+
+const ROLE_LABELS: Record<string, { label: string; color: string }> = {
+  supervisor: { label: "Supervisor", color: "#e67e22" },
+  senior_supervisor: { label: "Senior Supervisor", color: "#e74c3c" },
+  lead_supervisor: { label: "Lead Supervisor", color: "#9b59b6" },
+  admin: { label: "Admin", color: "#e74c3c" },
+};
+
 const StaffPage: React.FC = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<StaffTab>("overview");
@@ -15,3 +1487,91 @@ const StaffPage: React.FC = () => {
   const isSeniorSupervisor = adminLevel >= 6;
   const isLeadSupervisor = adminLevel >= 8;
   const discordUserId = user.discord?.id ?? null;
+
+  // Determine role for badge display
+  const roleKey = isLeadSupervisor
+    ? "lead_supervisor"
+    : isSeniorSupervisor
+      ? "senior_supervisor"
+      : perms.isAdmin
+        ? "admin"
+        : "supervisor";
+  const roleInfo = ROLE_LABELS[roleKey];
+
+  const tabs: { key: StaffTab; label: string; visible: boolean }[] = [
+    { key: "overview", label: "Overview", visible: true },
+    { key: "leaderboard", label: "Leaderboard", visible: true },
+    { key: "moderations", label: "Moderations", visible: true },
+    { key: "loa", label: "LOA", visible: true },
+    { key: "strikes", label: "Strikes", visible: isSeniorSupervisor },
+    { key: "mystats", label: "My Stats", visible: true },
+  ];
+
+  return (
+    <AppShell
+      headerProps={{ activeTab: "staff" as never, title: "Staff Dashboard" }}
+      styles={globalStyles + staffStyles}
+    >
+      <div className="staff-page">
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            marginBottom: 20,
+          }}
+        >
+          <span
+            className="staff-role-badge"
+            style={{
+              background: `${roleInfo.color}25`,
+              color: roleInfo.color,
+              border: `1px solid ${roleInfo.color}50`,
+            }}
+          >
+            {roleInfo.label}
+          </span>
+        </div>
+
+        <div className="staff-tabs">
+          {tabs
+            .filter((t) => t.visible)
+            .map((t) => (
+              <button
+                key={t.key}
+                className={`staff-tab${activeTab === t.key ? " staff-tab--active" : ""}`}
+                onClick={() => setActiveTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+        </div>
+
+        {activeTab === "overview" && (
+          <OverviewTab discordUserId={discordUserId} toast={toast} />
+        )}
+        {activeTab === "leaderboard" && <LeaderboardTab />}
+        {activeTab === "moderations" && (
+          <ModerationsTab canEdit={isSeniorSupervisor} toast={toast} />
+        )}
+        {activeTab === "loa" && (
+          <LOATab
+            canDecide={isSeniorSupervisor}
+            canEnd={isLeadSupervisor}
+            toast={toast}
+          />
+        )}
+        {activeTab === "strikes" && isSeniorSupervisor && (
+          <StrikesTab canIssue={isLeadSupervisor} toast={toast} />
+        )}
+        {activeTab === "mystats" && (
+          <MyStatsTab discordUserId={discordUserId} />
+        )}
+      </div>
+
+      {toast.el}
+    </AppShell>
+  );
+};
+
+export default StaffPage;
