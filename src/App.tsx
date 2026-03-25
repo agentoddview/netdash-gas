@@ -11,6 +11,7 @@ import AdminUsersPage from "./AdminUsersPage";
 import PlayersPage from "./PlayersPage";
 import PlayerDetailPage from "./PlayerDetailPage";
 import StatisticsPage from "./StatisticsPage";
+import StaffPage from "./StaffPage";
 import MapOnlyPage from "./MapOnlyPage";
 
 const queryClient = new QueryClient();
@@ -28,6 +29,7 @@ export default function App() {
             <Route path="/players" element={<PlayersPage />} />
             <Route path="/players/:robloxUserId" element={<PlayerDetailPage />} />
             <Route path="/statistics" element={<StatisticsPage />} />
+            <Route path="/staff" element={<StaffPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/admin/users" element={<AdminUsersPage />} />
             <Route path="/map" element={<MapOnlyPage />} />

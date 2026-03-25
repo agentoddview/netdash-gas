@@ -1,0 +1,140 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import * as staffApi from "../api/staff";
+
+export function useActiveShifts() {
+  return useQuery({
+    queryKey: ["staff", "shifts", "active"],
+    queryFn: staffApi.getActiveShifts,
+    refetchInterval: 5000,
+  });
+}
+
+export function useLeaderboard(days: number) {
+  return useQuery({
+    queryKey: ["staff", "leaderboard", days],
+    queryFn: () => staffApi.getLeaderboard(days),
+    refetchInterval: 30000,
+  });
+}
+
+export function useStartShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.startShift,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "shifts"] }),
+  });
+}
+
+export function useEndShift() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.endShift,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "shifts"] }),
+  });
+}
+
+export function useModerations(params: {
+  robloxUser?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  return useQuery({
+    queryKey: ["staff", "moderations", params],
+    queryFn: () => staffApi.getModerations(params),
+  });
+}
+
+export function useCreateModeration() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.createModeration,
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "moderations"] }),
+  });
+}
+
+export function useEditModeration() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      caseId,
+      data,
+    }: {
+      caseId: number;
+      data: { punishment: string; reason: string };
+    }) => staffApi.editModeration(caseId, data),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "moderations"] }),
+  });
+}
+
+export function useLoas(status?: string) {
+  return useQuery({
+    queryKey: ["staff", "loas", status],
+    queryFn: () => staffApi.getLoas(status),
+  });
+}
+
+export function useRequestLoa() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.requestLoa,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "loas"] }),
+  });
+}
+
+export function useDecideLoa() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: string }) =>
+      staffApi.decideLoa(id, decision),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "loas"] }),
+  });
+}
+
+export function useEndLoaEarly() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => staffApi.endLoaEarly(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "loas"] }),
+  });
+}
+
+export function useStrikes() {
+  return useQuery({
+    queryKey: ["staff", "strikes"],
+    queryFn: staffApi.getStrikes,
+  });
+}
+
+export function useIssueStrike() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.issueStrike,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "strikes"] }),
+  });
+}
+
+export function useRemoveStrike() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: staffApi.removeStrike,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["staff", "strikes"] }),
+  });
+}
+
+export function useModStats(discordUserId: string | null) {
+  return useQuery({
+    queryKey: ["staff", "modstats", discordUserId],
+    queryFn: () => staffApi.getModStats(discordUserId!),
+    enabled: !!discordUserId,
+  });
+}
+
+export function usePresence() {
+  return useQuery({
+    queryKey: ["staff", "presence"],
+    queryFn: staffApi.getPresence,
+    refetchInterval: 5000,
+  });
+}

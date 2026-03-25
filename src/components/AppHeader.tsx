@@ -6,7 +6,7 @@ import { useGame } from "../GameContext";
 import { useTheme } from "../ThemeContext";
 
 export type AppHeaderProps = {
-  activeTab: "main" | "servers" | "players" | "statistics";
+  activeTab: "main" | "servers" | "players" | "statistics" | "staff";
   showLiveDot?: boolean;
   liveLabel?: string;
   title?: string;
@@ -58,6 +58,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
           >
             Statistics
           </button>
+          {user?.permissions.isSupervisor && (
+            <button
+              className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`}
+              onClick={() => navigate("/staff")}
+            >
+              Staff
+            </button>
+          )}
         </div>
       </div>
       <div className="header-right">
@@ -166,6 +174,11 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
         <button className={`nav-link ${activeTab === "statistics" ? "nav-link--active" : ""}`} onClick={() => navTo("/statistics")}>
           Statistics
         </button>
+        {user?.permissions.isSupervisor && (
+          <button className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`} onClick={() => navTo("/staff")}>
+            Staff
+          </button>
+        )}
 
         {availableGames.length > 1 && (
           <div className="game-selector-wrapper" style={{ width: "100%", marginTop: 8 }}>
