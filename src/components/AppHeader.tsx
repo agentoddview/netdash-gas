@@ -58,7 +58,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
           >
             Statistics
           </button>
-          {user?.permissions.isSupervisor && (
+          {(user?.permissions.isSupervisor || user?.permissions.isAdmin) && (
             <button
               className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`}
               onClick={() => navigate("/staff")}
@@ -174,7 +174,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
         <button className={`nav-link ${activeTab === "statistics" ? "nav-link--active" : ""}`} onClick={() => navTo("/statistics")}>
           Statistics
         </button>
-        {user?.permissions.isSupervisor && (
+        {(user?.permissions.isSupervisor || user?.permissions.isAdmin) && (
           <button className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`} onClick={() => navTo("/staff")}>
             Staff
           </button>
