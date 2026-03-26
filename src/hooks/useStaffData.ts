@@ -139,6 +139,22 @@ export function usePresence() {
   });
 }
 
+export function useSupervisors() {
+  return useQuery({
+    queryKey: ["staff", "supervisors"],
+    queryFn: staffApi.getSupervisors,
+    staleTime: 60000,
+  });
+}
+
+export function useModerationHistory(robloxId: string | null) {
+  return useQuery({
+    queryKey: ["staff", "moderation-history", robloxId],
+    queryFn: () => staffApi.getModerationHistory(robloxId!),
+    enabled: !!robloxId,
+  });
+}
+
 export function useScheduledShifts(status?: string) {
   return useQuery({
     queryKey: ["staff", "scheduled-shifts", status],

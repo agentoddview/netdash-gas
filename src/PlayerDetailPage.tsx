@@ -11,6 +11,9 @@ import { usePlayerDetail } from "./hooks/usePlayerDetail";
 import { useAvatar } from "./hooks/useAvatar";
 import { useLivePlayers } from "./hooks/useLivePlayers";
 import { usePlayerCashLog } from "./hooks/usePlayerCashLog";
+import { useModerationHistory } from "./hooks/useStaffData";
+import { useAuth } from "./AuthGate";
+import { Shield } from "lucide-react";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { usePlayerEntitlements } from "./hooks/usePlayerEntitlements";
 import { useEntitlementsCatalog } from "./hooks/useEntitlementsCatalog";
@@ -696,12 +699,19 @@ const PlayerDetailPage: React.FC = () => {
   const { robloxUserId } = useParams<{ robloxUserId: string }>();
   const playerId = Number(robloxUserId);
   const navigate = useNavigate();
+  const { user: authUser } = useAuth();
   const { data, loading, error, refetch } = usePlayerDetail(robloxUserId ?? "");
   const { avatarUrl } = useAvatar(playerId);
   const { data: livePlayers, loading: liveLoading } = useLivePlayers();
   const cashLogQuery = usePlayerCashLog(playerId, 500);
   const entitlementsQuery = usePlayerEntitlements(playerId);
   const catalogQuery = useEntitlementsCatalog();
+  const isSupervisorPlus =
+    authUser?.permissions?.isSupervisor || authUser?.permissions?.isAdmin;
+  const [showModHistory, setShowModHistory] = useState(false);
+  const modHistoryQuery = useModerationHistory(
+    showModHistory && robloxUserId ? robloxUserId : null
+  );
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [showAllEntitlements, setShowAllEntitlements] = useState(false);
   const [cashPage, setCashPage] = useState(1);
@@ -1000,6 +1010,60 @@ const PlayerDetailPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {isSupervisorPlus && (
+        <section className="panel" style={{ marginTop: 16 }}>
+          <div className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>Moderation History</h3>
+            <button
+              className="view-map"
+              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              onClick={() => setShowModHistory((v) => !v)}
+            >
+              <Shield size={14} />
+              {showModHistory ? "Hide" : "Show"} History
+            </button>
+          </div>
+          {showModHistory && (
+            <div style={{ marginTop: 12 }}>
+              {modHistoryQuery.isLoading ? (
+                <p className="muted small">Loading moderation history...</p>
+              ) : modHistoryQuery.error ? (
+                <p className="inline-error">{modHistoryQuery.error.message}</p>
+              ) : !modHistoryQuery.data?.moderations?.length ? (
+                <p className="muted small">No moderation history for this player.</p>
+              ) : (
+                <table className="detail-table">
+                  <thead>
+                    <tr>
+                      <th>Case</th>
+                      <th>Moderator</th>
+                      <th>Punishment</th>
+                      <th>Reason</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {modHistoryQuery.data.moderations.map((mod) => (
+                      <tr key={mod.caseId}>
+                        <td>#{mod.caseId}</td>
+                        <td>{mod.moderatorName}</td>
+                        <td>{mod.punishment}</td>
+                        <td style={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={mod.reason}>
+                          {mod.reason}
+                        </td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {new Date(mod.createdAt).toLocaleDateString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="role-grid">
         <div className="role-card">

@@ -39,6 +39,8 @@ export type LeaderboardEntry = {
   totalSeconds: number;
   hostedShifts: number;
   quotaStatus: "pass" | "warn" | "fail";
+  roleLevel: number;
+  roleLabel: string;
 };
 
 export type LeaderboardResponse = {
@@ -83,6 +85,9 @@ export type LOA = {
   id: number;
   discordUserId: string;
   discordDisplayName: string;
+  discordAvatarUrl: string | null;
+  roleLevel: number;
+  roleLabel: string;
   reason: string;
   startDate: string;
   endDate: string;
@@ -166,6 +171,33 @@ export type CreateShiftRequest = {
   routes: string;
   busesOnDuty: string;
   notes?: string;
+};
+
+export type SupervisorInfo = {
+  discordUserId: string;
+  discordDisplayName: string;
+  discordAvatarUrl: string | null;
+  roleLevel: number;
+  roleLabel: string;
+};
+
+export type SupervisorsResponse = {
+  supervisors: SupervisorInfo[];
+};
+
+export type ModerationHistoryResponse = {
+  targetRobloxId: string;
+  targetUsername: string;
+  targetAvatarUrl: string | null;
+  targetProfileUrl: string | null;
+  moderations: Array<{
+    caseId: number;
+    moderatorName: string;
+    punishment: string;
+    reason: string;
+    createdAt: string;
+  }>;
+  total: number;
 };
 
 // --- API Functions ---
@@ -252,6 +284,12 @@ export const getModStats = (discordUserId: string) =>
   staffFetch<ModStats>(`/modstats/${discordUserId}`);
 
 export const getPresence = () => staffFetch<PresenceResponse>("/presence");
+
+export const getSupervisors = () =>
+  staffFetch<SupervisorsResponse>("/supervisors");
+
+export const getModerationHistory = (robloxId: string) =>
+  staffFetch<ModerationHistoryResponse>(`/moderations/roblox/${robloxId}`);
 
 export const getScheduledShifts = (status?: string) =>
   staffFetch<ScheduledShiftsResponse>(

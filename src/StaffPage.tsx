@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { Shield } from "lucide-react";
 import AppShell from "./components/AppShell";
 import { globalStyles } from "./dashboard";
 import { useAuth } from "./AuthGate";
+import { useLivePlayers } from "./hooks/useLivePlayers";
 import {
   useActiveShifts,
   useLeaderboard,
@@ -20,6 +22,7 @@ import {
   useRemoveStrike,
   useModStats,
   usePresence,
+  useSupervisors,
   useScheduledShifts,
   useCreateScheduledShift,
   useCancelScheduledShift,
@@ -77,10 +80,33 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function getRoleColor(level: number): string {
+  switch (level) {
+    case 4:
+      return "#e74c3c";
+    case 3:
+      return "#9b59b6";
+    case 2:
+      return "#e74c3c";
+    default:
+      return "#e67e22";
+  }
+}
+
 // ─── Styles ────────────────────────────────────────────────────────────────────
 
 const staffStyles = `
-  .staff-page { max-width: 1200px; margin: 0 auto; }
+  .staff-page { max-width: 1200px; margin: 0 auto; min-height: calc(100vh - 200px); }
 
   .staff-tabs {
     display: flex;
@@ -89,6 +115,7 @@ const staffStyles = `
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
+    justify-content: center;
   }
   .staff-tabs::-webkit-scrollbar { display: none; }
 
@@ -639,7 +666,20 @@ const LeaderboardTab: React.FC = () => {
                         style={{ width: 32, height: 32, borderRadius: "50%" }}
                       />
                     )}
-                    {entry.discordDisplayName}
+                    <span>{entry.discordDisplayName}</span>
+                    {entry.roleLabel && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                          background: getRoleColor(entry.roleLevel) + "25",
+                          color: getRoleColor(entry.roleLevel),
+                        }}
+                      >
+                        {entry.roleLabel}
+                      </span>
+                    )}
                   </td>
                   <td>{formatDuration(entry.totalSeconds)}</td>
                   <td>{entry.hostedShifts}</td>
@@ -670,7 +710,8 @@ const LeaderboardTab: React.FC = () => {
 const ModerationsTab: React.FC<{
   canEdit: boolean;
   toast: ReturnType<typeof useToast>;
-}> = ({ canEdit, toast }) => {
+  navigate: ReturnType<typeof useNavigate>;
+}> = ({ canEdit, toast, navigate }) => {
   const [search, setSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -714,6 +755,7 @@ const ModerationsTab: React.FC<{
             className="staff-btn staff-btn--primary"
             onClick={() => setShowCreate(true)}
           >
+            <Shield size={12} style={{ marginRight: 4 }} />
             New Moderation
           </button>
         </div>
@@ -746,10 +788,12 @@ const ModerationsTab: React.FC<{
                           <RobloxAvatar robloxUserId={m.targetRobloxId} size={28} />
                         )}
                         <a
-                          href={m.targetProfileUrl || "#"}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: "var(--text)", textDecoration: "none" }}
+                          href={`/players/${m.targetRobloxId}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate(`/players/${m.targetRobloxId}`);
+                          }}
+                          style={{ color: "var(--text)", textDecoration: "underline dotted" }}
                         >
                           {m.targetUsername}
                         </a>
@@ -784,6 +828,7 @@ const ModerationsTab: React.FC<{
                             style={{ padding: "4px 10px", fontSize: 12 }}
                             onClick={() => setEditingCase(m.caseId)}
                           >
+                            <Shield size={10} style={{ marginRight: 3 }} />
                             Edit
                           </button>
                         </td>
@@ -846,6 +891,19 @@ const CreateModerationModal: React.FC<{
   const [robloxUser, setRobloxUser] = useState("");
   const [punishment, setPunishment] = useState(PUNISHMENT_OPTIONS[0]);
   const [reason, setReason] = useState("");
+  const { data: livePlayersData } = useLivePlayers();
+  const suggestions = useMemo(() => {
+    if (robloxUser.length < 2 || !livePlayersData?.servers) return [];
+    const q = robloxUser.toLowerCase();
+    return livePlayersData.servers
+      .flatMap((s) => s.players)
+      .filter(
+        (p) =>
+          p.username?.toLowerCase().includes(q) ||
+          p.displayName?.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [robloxUser, livePlayersData]);
   const [created, setCreated] = useState<{
     caseId: number;
     targetUsername: string;
@@ -919,6 +977,46 @@ const CreateModerationModal: React.FC<{
                 onChange={(e) => setRobloxUser(e.target.value)}
                 placeholder="Enter username"
               />
+              {suggestions.length > 0 && (
+                <div
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    maxHeight: 200,
+                    overflowY: "auto",
+                    marginTop: 4,
+                  }}
+                >
+                  {suggestions.map((p) => (
+                    <button
+                      key={p.userId}
+                      type="button"
+                      onClick={() => setRobloxUser(p.username)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "8px 12px",
+                        width: "100%",
+                        background: "none",
+                        border: "none",
+                        borderBottom: "1px solid var(--border)",
+                        color: "var(--text)",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        fontSize: 13,
+                        textAlign: "left",
+                      }}
+                    >
+                      <RobloxAvatar
+                        robloxUserId={String(p.userId)}
+                        size={24}
+                      />
+                      {p.displayName} (@{p.username})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="staff-modal-field">
               <label>Punishment</label>
@@ -1138,7 +1236,16 @@ const LOATab: React.FC<{
               <tbody>
                 {data.loas.map((loa) => (
                   <tr key={loa.id}>
-                    <td>{loa.discordDisplayName}</td>
+                    <td style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      {loa.discordAvatarUrl && (
+                        <img
+                          src={loa.discordAvatarUrl}
+                          alt=""
+                          style={{ width: 28, height: 28, borderRadius: "50%" }}
+                        />
+                      )}
+                      {loa.discordDisplayName}
+                    </td>
                     <td
                       style={{
                         maxWidth: 200,
@@ -1150,8 +1257,8 @@ const LOATab: React.FC<{
                     >
                       {loa.reason}
                     </td>
-                    <td style={{ whiteSpace: "nowrap" }}>{loa.startDate}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{loa.endDate}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatShortDate(loa.startDate)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatShortDate(loa.endDate)}</td>
                     <td>
                       <span
                         className="staff-badge"
@@ -1177,6 +1284,7 @@ const LOATab: React.FC<{
                                 }
                                 disabled={decideLoa.isPending}
                               >
+                                <Shield size={12} style={{ marginRight: 4 }} />
                                 Approve
                               </button>
                               <button
@@ -1187,6 +1295,7 @@ const LOATab: React.FC<{
                                 }
                                 disabled={decideLoa.isPending}
                               >
+                                <Shield size={12} style={{ marginRight: 4 }} />
                                 Deny
                               </button>
                             </>
@@ -1198,6 +1307,7 @@ const LOATab: React.FC<{
                               onClick={() => handleEnd(loa.id)}
                               disabled={endLoaEarly.isPending}
                             >
+                              <Shield size={12} style={{ marginRight: 4 }} />
                               End Early
                             </button>
                           )}
@@ -1335,6 +1445,7 @@ const StrikesTab: React.FC<{
               className="staff-btn staff-btn--primary"
               onClick={() => setShowIssue(true)}
             >
+              <Shield size={14} style={{ marginRight: 4 }} />
               Issue Strike
             </button>
           )}
@@ -1487,6 +1598,7 @@ const StrikesTab: React.FC<{
                             onClick={() => handleRemove(user.userId)}
                             disabled={removeStrike.isPending}
                           >
+                            <Shield size={12} style={{ marginRight: 4 }} />
                             Remove
                           </button>
                         </td>
@@ -1648,6 +1760,7 @@ const ShiftsTab: React.FC<{
             className="staff-btn staff-btn--primary"
             onClick={() => setShowCreate(true)}
           >
+            <Shield size={14} style={{ marginRight: 4 }} />
             Schedule Shift
           </button>
         </div>
@@ -1763,6 +1876,7 @@ const ShiftsTab: React.FC<{
                             onClick={() => handleStop(shift.messageId)}
                             disabled={stopShift.isPending}
                           >
+                            <Shield size={12} style={{ marginRight: 4 }} />
                             Stop
                           </button>
                         )}
@@ -1775,6 +1889,7 @@ const ShiftsTab: React.FC<{
                                 setDelayTarget(shift.messageId)
                               }
                             >
+                              <Shield size={12} style={{ marginRight: 4 }} />
                               Delay
                             </button>
                             <button
@@ -1784,6 +1899,7 @@ const ShiftsTab: React.FC<{
                                 setCancelTarget(shift.messageId)
                               }
                             >
+                              <Shield size={12} style={{ marginRight: 4 }} />
                               Cancel
                             </button>
                           </>
@@ -2116,16 +2232,13 @@ const DelayShiftModal: React.FC<{
 
 // ─── My Stats Tab ──────────────────────────────────────────────────────────────
 
-const MyStatsTab: React.FC<{ discordUserId: string | null }> = ({
+const MyStatsTab: React.FC<{ discordUserId: string | null; isSeniorSupervisor: boolean }> = ({
   discordUserId,
+  isSeniorSupervisor,
 }) => {
-  const [lookupId, setLookupId] = useState("");
   const [targetId, setTargetId] = useState<string | null>(discordUserId);
   const { data, isLoading, error } = useModStats(targetId);
-
-  const handleLookup = () => {
-    if (lookupId.trim()) setTargetId(lookupId.trim());
-  };
+  const { data: supervisorsData } = useSupervisors();
 
   return (
     <div>
@@ -2136,26 +2249,32 @@ const MyStatsTab: React.FC<{ discordUserId: string | null }> = ({
             gap: 8,
             marginBottom: 16,
             flexWrap: "wrap",
+            alignItems: "center",
           }}
         >
-          <input
-            className="staff-input"
-            style={{ flex: 1, minWidth: 200 }}
-            placeholder="Look up Discord user ID..."
-            value={lookupId}
-            onChange={(e) => setLookupId(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleLookup()}
-          />
-          <button className="staff-btn" onClick={handleLookup}>
-            Look Up
-          </button>
+          {isSeniorSupervisor && supervisorsData?.supervisors?.length ? (
+            <select
+              className="staff-select"
+              style={{ flex: 1, minWidth: 200 }}
+              value={targetId ?? ""}
+              onChange={(e) => setTargetId(e.target.value || discordUserId)}
+            >
+              {discordUserId && (
+                <option value={discordUserId}>My Stats</option>
+              )}
+              {supervisorsData.supervisors
+                .filter((s) => s.discordUserId !== discordUserId)
+                .map((s) => (
+                  <option key={s.discordUserId} value={s.discordUserId}>
+                    {s.discordDisplayName} ({s.roleLabel})
+                  </option>
+                ))}
+            </select>
+          ) : null}
           {discordUserId && targetId !== discordUserId && (
             <button
               className="staff-btn"
-              onClick={() => {
-                setTargetId(discordUserId);
-                setLookupId("");
-              }}
+              onClick={() => setTargetId(discordUserId)}
             >
               Back to My Stats
             </button>
@@ -2244,6 +2363,7 @@ const ROLE_LABELS: Record<string, { label: string; color: string }> = {
 
 const StaffPage: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<StaffTab>("overview");
   const toast = useToast();
 
@@ -2255,18 +2375,19 @@ const StaffPage: React.FC = () => {
     return <Navigate to="/" replace />;
   }
 
+  const isAdmin = !!perms.isAdmin;
   const adminLevel = perms.administration ?? 0;
-  const isSeniorSupervisor = adminLevel >= 6;
-  const isLeadSupervisor = adminLevel >= 8;
+  const isSeniorSupervisor = isAdmin || adminLevel >= 6;
+  const isLeadSupervisor = isAdmin || adminLevel >= 8;
   const discordUserId = user.discord?.id ?? null;
 
   // Determine role for badge display
-  const roleKey = isLeadSupervisor
-    ? "lead_supervisor"
-    : isSeniorSupervisor
-      ? "senior_supervisor"
-      : perms.isAdmin
-        ? "admin"
+  const roleKey = isAdmin
+    ? "admin"
+    : isLeadSupervisor
+      ? "lead_supervisor"
+      : isSeniorSupervisor
+        ? "senior_supervisor"
         : "supervisor";
   const roleInfo = ROLE_LABELS[roleKey];
 
@@ -2282,7 +2403,7 @@ const StaffPage: React.FC = () => {
 
   return (
     <AppShell
-      headerProps={{ activeTab: "staff" as never, title: "Staff Dashboard" }}
+      headerProps={{ activeTab: "staff" as never, title: "Staff Dashboard", showLiveDot: true, liveLabel: "Live" }}
       styles={globalStyles + staffStyles}
     >
       <div className="staff-page">
@@ -2325,7 +2446,7 @@ const StaffPage: React.FC = () => {
         )}
         {activeTab === "leaderboard" && <LeaderboardTab />}
         {activeTab === "moderations" && (
-          <ModerationsTab canEdit={isSeniorSupervisor} toast={toast} />
+          <ModerationsTab canEdit={isSeniorSupervisor} toast={toast} navigate={navigate} />
         )}
         {activeTab === "loa" && (
           <LOATab
@@ -2346,7 +2467,7 @@ const StaffPage: React.FC = () => {
           <StrikesTab canIssue={isLeadSupervisor} toast={toast} />
         )}
         {activeTab === "mystats" && (
-          <MyStatsTab discordUserId={discordUserId} />
+          <MyStatsTab discordUserId={discordUserId} isSeniorSupervisor={isSeniorSupervisor} />
         )}
       </div>
 
