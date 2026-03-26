@@ -13,6 +13,7 @@ import {
   useModerations,
   useCreateModeration,
   useEditModeration,
+  useDeleteModeration,
   useLoas,
   useRequestLoa,
   useDecideLoa,
@@ -451,7 +452,8 @@ const RobloxAvatar: React.FC<{ robloxUserId: string; size?: number }> = ({
 const OverviewTab: React.FC<{
   discordUserId: string | null;
   toast: ReturnType<typeof useToast>;
-}> = ({ discordUserId, toast }) => {
+  navigate: ReturnType<typeof useNavigate>;
+}> = ({ discordUserId, toast, navigate }) => {
   const { data: shiftsData, isLoading: shiftsLoading } = useActiveShifts();
   const { data: presenceData, isLoading: presenceLoading } = usePresence();
   const { data: loasData } = useLoas("pending");
@@ -559,6 +561,7 @@ const OverviewTab: React.FC<{
                 <th>Staff Member</th>
                 <th>Duration</th>
                 <th>Type</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -578,6 +581,15 @@ const OverviewTab: React.FC<{
                     <LiveTimer startedAt={s.startedAt} />
                   </td>
                   <td>{s.manual ? "Manual" : "Auto"}</td>
+                  <td>
+                    <button
+                      className="staff-btn"
+                      style={{ padding: "4px 10px", fontSize: 12 }}
+                      onClick={() => navigate("/")}
+                    >
+                      View Server
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -714,10 +726,25 @@ const ModerationsTab: React.FC<{
 }> = ({ canEdit, toast, navigate }) => {
   const [search, setSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [punishmentFilter, setPunishmentFilter] = useState("");
   const [page, setPage] = useState(0);
+  const { data: livePlayersData } = useLivePlayers();
+  const searchSuggestions = useMemo(() => {
+    if (search.length < 2 || !livePlayersData?.servers) return [];
+    const q = search.toLowerCase();
+    return livePlayersData.servers
+      .flatMap((s) => s.players)
+      .filter(
+        (p) =>
+          p.username?.toLowerCase().includes(q) ||
+          p.displayName?.toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [search, livePlayersData]);
   const limit = 20;
   const { data, isLoading } = useModerations({
     robloxUser: searchQuery || undefined,
+    punishment: punishmentFilter || undefined,
     limit,
     offset: page * limit,
   });
@@ -725,8 +752,10 @@ const ModerationsTab: React.FC<{
   const [editingCase, setEditingCase] = useState<number | null>(null);
 
   const handleSearch = () => {
+    const normalizedSearch = search.trim();
     setPage(0);
-    setSearchQuery(search);
+    setSearch(normalizedSearch);
+    setSearchQuery(normalizedSearch);
   };
 
   return (
@@ -738,16 +767,81 @@ const ModerationsTab: React.FC<{
             gap: 8,
             marginBottom: 16,
             flexWrap: "wrap",
+            alignItems: "flex-start",
           }}
         >
-          <input
-            className="staff-input"
-            style={{ flex: 1, minWidth: 200 }}
-            placeholder="Search by Roblox username..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-          />
+          <div style={{ position: "relative", flex: 1, minWidth: 200 }}>
+            <input
+              className="staff-input"
+              placeholder="Search by Roblox username..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+            />
+            {searchSuggestions.length > 0 && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 4px)",
+                  left: 0,
+                  right: 0,
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  maxHeight: 220,
+                  overflowY: "auto",
+                  background: "var(--panel)",
+                  boxShadow: "var(--shadow)",
+                  zIndex: 20,
+                }}
+              >
+                {searchSuggestions.map((p) => (
+                  <button
+                    key={p.userId}
+                    type="button"
+                    onClick={() => {
+                      setSearch(p.username);
+                      setSearchQuery(p.username);
+                      setPage(0);
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "8px 12px",
+                      width: "100%",
+                      background: "none",
+                      border: "none",
+                      borderBottom: "1px solid var(--border)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                      fontSize: 13,
+                      textAlign: "left",
+                    }}
+                  >
+                    <RobloxAvatar robloxUserId={String(p.userId)} size={24} />
+                    {p.displayName} (@{p.username})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <select
+            className="staff-select"
+            style={{ width: "auto" }}
+            value={punishmentFilter}
+            onChange={(e) => {
+              setPunishmentFilter(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">All Punishments</option>
+            {PUNISHMENT_OPTIONS.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
           <button className="staff-btn" onClick={handleSearch}>
             Search
           </button>
@@ -1072,7 +1166,9 @@ const EditModerationModal: React.FC<{
     existing?.punishment || PUNISHMENT_OPTIONS[0]
   );
   const [reason, setReason] = useState(existing?.reason || "");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const edit = useEditModeration();
+  const deleteMod = useDeleteModeration();
 
   const handleSubmit = () => {
     if (!reason.trim()) return;
@@ -1114,17 +1210,61 @@ const EditModerationModal: React.FC<{
             onChange={(e) => setReason(e.target.value)}
           />
         </div>
-        <div className="staff-modal-actions">
-          <button className="staff-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="staff-btn staff-btn--primary"
-            onClick={handleSubmit}
-            disabled={edit.isPending || !reason.trim()}
-          >
-            {edit.isPending ? "Saving..." : "Save"}
-          </button>
+        <div
+          className="staff-modal-actions"
+          style={{ justifyContent: "space-between" }}
+        >
+          <div>
+            {!confirmDelete ? (
+              <button
+                className="staff-btn staff-btn--danger"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Shield size={10} style={{ marginRight: 3 }} /> Remove
+              </button>
+            ) : (
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <span style={{ fontSize: 12, color: "#e74c3c" }}>
+                  Are you sure you want to permanently delete Case #{caseId}?
+                </span>
+                <button
+                  className="staff-btn staff-btn--danger"
+                  style={{ padding: "4px 10px", fontSize: 12 }}
+                  onClick={() => {
+                    deleteMod.mutate(caseId, {
+                      onSuccess: () => {
+                        toast.show(`Case #${caseId} deleted`, "success");
+                        onClose();
+                      },
+                      onError: (err) => toast.show(err.message, "error"),
+                    });
+                  }}
+                  disabled={deleteMod.isPending}
+                >
+                  Yes, Delete
+                </button>
+                <button
+                  className="staff-btn"
+                  style={{ padding: "4px 10px", fontSize: 12 }}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  No
+                </button>
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="staff-btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              className="staff-btn staff-btn--primary"
+              onClick={handleSubmit}
+              disabled={edit.isPending || deleteMod.isPending || !reason.trim()}
+            >
+              {edit.isPending ? "Saving..." : "Save"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -2442,7 +2582,11 @@ const StaffPage: React.FC = () => {
         </div>
 
         {activeTab === "overview" && (
-          <OverviewTab discordUserId={discordUserId} toast={toast} />
+          <OverviewTab
+            discordUserId={discordUserId}
+            toast={toast}
+            navigate={navigate}
+          />
         )}
         {activeTab === "leaderboard" && <LeaderboardTab />}
         {activeTab === "moderations" && (

@@ -216,11 +216,13 @@ export const endShift = () =>
 
 export const getModerations = (params: {
   robloxUser?: string;
+  punishment?: string;
   limit?: number;
   offset?: number;
 }) => {
   const qs = new URLSearchParams();
   if (params.robloxUser) qs.set("roblox_user", params.robloxUser);
+  if (params.punishment) qs.set("punishment", params.punishment);
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.offset !== undefined) qs.set("offset", String(params.offset));
   return staffFetch<ModerationsResponse>(`/moderations?${qs}`);
@@ -247,6 +249,9 @@ export const editModeration = (
     method: "PUT",
     body: JSON.stringify(data),
   });
+
+export const deleteModeration = (caseId: number) =>
+  staffFetch<{ ok: boolean }>(`/moderations/${caseId}`, { method: "DELETE" });
 
 export const getLoas = (status?: string) =>
   staffFetch<LOAsResponse>(`/loas${status ? `?status=${status}` : ""}`);

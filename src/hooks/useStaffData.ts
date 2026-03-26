@@ -35,6 +35,7 @@ export function useEndShift() {
 
 export function useModerations(params: {
   robloxUser?: string;
+  punishment?: string;
   limit?: number;
   offset?: number;
 }) {
@@ -63,6 +64,15 @@ export function useEditModeration() {
       caseId: number;
       data: { punishment: string; reason: string };
     }) => staffApi.editModeration(caseId, data),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["staff", "moderations"] }),
+  });
+}
+
+export function useDeleteModeration() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (caseId: number) => staffApi.deleteModeration(caseId),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["staff", "moderations"] }),
   });
