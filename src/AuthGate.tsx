@@ -11,6 +11,11 @@ type Permissions = {
   hasDashboardRole: boolean;
   canSeeDashboard: boolean;
   canModerate: boolean;
+  canAccessModeration?: boolean;
+  canSubmitModerationCommands?: boolean;
+  canViewModerationHistory?: boolean;
+  canViewModerationBans?: boolean;
+  canRevokeBans?: boolean;
   administration?: number;
 };
 

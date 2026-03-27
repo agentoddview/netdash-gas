@@ -1,8 +1,9 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthGate";
+import { canAccessModeration } from "../utils/moderationPermissions";
 
-type ActiveTab = "main" | "servers" | "players" | "statistics" | "staff";
+type ActiveTab = "main" | "servers" | "players" | "statistics" | "moderation" | "staff";
 
 type MapHudTopLeftProps = {
   activeTab: ActiveTab;
@@ -15,6 +16,7 @@ const tabs: Array<{ id: ActiveTab; label: string; path: string }> = [
   { id: "servers", label: "Servers", path: "/servers" },
   { id: "players", label: "Players", path: "/players" },
   { id: "statistics", label: "Statistics", path: "/statistics" },
+  { id: "moderation", label: "Moderation", path: "/moderation" },
 ];
 
 const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
@@ -26,6 +28,7 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
   const { user } = useAuth();
   const isSupervisorPlus =
     user?.permissions?.isSupervisor || user?.permissions?.isAdmin;
+  const showModerationTab = canAccessModeration(user?.permissions);
 
   return (
     <div className="map-shell-card hudTopLeft">
@@ -34,7 +37,7 @@ const MapHudTopLeft: React.FC<MapHudTopLeftProps> = ({
         <h1>{title}</h1>
       </div>
       <div className="hudTopLeft-tabs top-nav" role="tablist" aria-label="Dashboard sections">
-        {tabs.map((tab) => (
+        {tabs.filter((tab) => tab.id !== "moderation" || showModerationTab).map((tab) => (
           <button
             key={tab.id}
             type="button"

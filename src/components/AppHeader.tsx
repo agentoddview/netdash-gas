@@ -4,9 +4,10 @@ import { Menu, X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useGame } from "../GameContext";
 import { useTheme } from "../ThemeContext";
+import { canAccessModeration } from "../utils/moderationPermissions";
 
 export type AppHeaderProps = {
-  activeTab: "main" | "servers" | "players" | "statistics" | "staff";
+  activeTab: "main" | "servers" | "players" | "statistics" | "moderation" | "staff";
   showLiveDot?: boolean;
   liveLabel?: string;
   title?: string;
@@ -22,6 +23,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
 
   const avatarSrc = user?.avatarUrl;
   const avatarFallback = user?.username?.charAt(0)?.toUpperCase() ?? "?";
+  const showModerationTab = canAccessModeration(user?.permissions);
 
   const navTo = (path: string) => {
     setMobileMenuOpen(false);
@@ -58,6 +60,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
           >
             Statistics
           </button>
+          {showModerationTab && (
+            <button
+              className={`nav-link ${activeTab === "moderation" ? "nav-link--active" : ""}`}
+              onClick={() => navigate("/moderation")}
+            >
+              Moderation
+            </button>
+          )}
           {(user?.permissions.isSupervisor || user?.permissions.isAdmin) && (
             <button
               className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`}
@@ -174,6 +184,14 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
         <button className={`nav-link ${activeTab === "statistics" ? "nav-link--active" : ""}`} onClick={() => navTo("/statistics")}>
           Statistics
         </button>
+        {showModerationTab && (
+          <button
+            className={`nav-link ${activeTab === "moderation" ? "nav-link--active" : ""}`}
+            onClick={() => navTo("/moderation")}
+          >
+            Moderation
+          </button>
+        )}
         {(user?.permissions.isSupervisor || user?.permissions.isAdmin) && (
           <button className={`nav-link ${activeTab === "staff" ? "nav-link--active" : ""}`} onClick={() => navTo("/staff")}>
             Staff
