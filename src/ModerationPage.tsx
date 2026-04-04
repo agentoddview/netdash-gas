@@ -7,7 +7,6 @@ import { useGameSlug } from "./GameContext";
 import { useAvatar } from "./hooks/useAvatar";
 import { useLivePlayers } from "./hooks/useLivePlayers";
 import {
-  useCreateModerationCommand,
   useModerationBans,
   useModerationCommandHistory,
   useRevokeModerationBan,
@@ -15,6 +14,7 @@ import {
   type ModerationBanRecord,
   type ModerationCommandRecord,
 } from "./hooks/useModerationControl";
+import { useModerationCommandSubmit } from "./hooks/useModerationCommandSubmit";
 import {
   canAccessModeration,
   canRevokeModerationBans,
@@ -996,7 +996,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     enabled: mayViewBans,
     limit: 100,
   });
-  const createCommand = useCreateModerationCommand(gameSlug);
+  const { submitCommand, isSubmitting } = useModerationCommandSubmit(gameSlug);
   const revokeBan = useRevokeModerationBan(gameSlug);
 
   const commands = useMemo(() => commandsQuery.data ?? [], [commandsQuery.data]);
@@ -1081,7 +1081,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     const server = liveServers.find((entry) => entry.serverId === effectiveServerId);
     return server ? shortenServerId(server.serverId) : "No server selected";
   }, [action, effectiveServerId, liveServers]);
-  const isSubmittingCommand = createCommand.isPending;
+  const isSubmittingCommand = isSubmitting;
   const isRevokingAnyBan = revokeBan.isPending;
 
   useEffect(() => {
@@ -1264,16 +1264,8 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
       return;
     }
 
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: `Dispatching ${currentAction.label.toLowerCase()} to the live moderation queue.`,
-        durationMs: null,
-      });
-
-      const response = await createCommand.mutateAsync({
+      const response = await submitCommand({
         action,
         serverId:
           currentAction.requiresServer && effectiveServerId !== ALL_SERVERS_VALUE
@@ -1293,15 +1285,17 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
         reason: currentAction.requiresReason ? reason.trim() : undefined,
         message: currentAction.requiresMessage ? message.trim() : undefined,
         durationMinutes: durationMinutes ?? undefined,
-      });
-
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message:
+      }, {
+        pendingMessage: `Waiting for ${currentAction.label.toLowerCase()} to clear the live queue.`,
+        successMessage: (command) =>
+          command?.result ??
           response.message ??
-          `${currentAction.label} was sent to the live moderation queue.`,
+          `${currentAction.label} succeeded.`,
+        failureMessage: (command, error) =>
+          command?.error ??
+          command?.result ??
+          error?.message ??
+          "Failed to queue moderation command.",
       });
 
       if (currentAction.requiresMessage) {
@@ -1315,15 +1309,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
         setDurationUnit("hours");
       }
     } catch (error) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to queue moderation command.",
-      });
+      // Notification state is handled by the shared moderation submit hook.
     }
   };
 

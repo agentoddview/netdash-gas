@@ -23,6 +23,7 @@ type NotificationRecord = AppNotificationInput & {
 
 type NotificationContextValue = {
   show: (input: AppNotificationInput) => number;
+  update: (id: number, input: Partial<AppNotificationInput>) => void;
   dismiss: (id: number) => void;
 };
 
@@ -78,6 +79,7 @@ const notificationStyles = `
     border-radius: 999px;
     margin-top: 5px;
     box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.04);
+    flex-shrink: 0;
   }
 
   .app-notification__dot--success {
@@ -94,7 +96,17 @@ const notificationStyles = `
   }
 
   .app-notification__dot--pending {
-    animation: app-notification-pulse 1.05s ease-in-out infinite;
+    width: 14px;
+    height: 14px;
+    margin-top: 4px;
+    background: transparent;
+    border: 2px solid rgba(96, 165, 250, 0.22);
+    border-top-color: #60a5fa;
+    border-right-color: #93c5fd;
+    box-shadow:
+      0 0 0 6px rgba(96, 165, 250, 0.08),
+      0 0 22px rgba(96, 165, 250, 0.18);
+    animation: app-notification-spin 820ms linear infinite;
   }
 
   .app-notification__copy {
@@ -136,6 +148,15 @@ const notificationStyles = `
     }
   }
 
+  @keyframes app-notification-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   @media (max-width: 720px) {
     .app-notification-center {
       top: auto;
@@ -161,6 +182,28 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
+
+  const update = useCallback((id: number, input: Partial<AppNotificationInput>) => {
+    setItems((current) =>
+      current.map((item) => {
+        if (item.id !== id) return item;
+        const next = { ...item, ...input };
+        const timer = timersRef.current.get(id);
+        if (timer) {
+          window.clearTimeout(timer);
+          timersRef.current.delete(id);
+        }
+        const durationMs =
+          next.durationMs ??
+          (next.tone === "error" ? 3800 : next.tone === "pending" ? null : 2500);
+        if (typeof durationMs === "number" && durationMs > 0) {
+          const nextTimer = window.setTimeout(() => dismiss(id), durationMs);
+          timersRef.current.set(id, nextTimer);
+        }
+        return next;
+      })
+    );
+  }, [dismiss]);
 
   const show = useCallback(
     (input: AppNotificationInput) => {
@@ -189,9 +232,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const value = useMemo<NotificationContextValue>(
     () => ({
       show,
+      update,
       dismiss,
     }),
-    [dismiss, show]
+    [dismiss, show, update]
   );
 
   return (

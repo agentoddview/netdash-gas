@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useGameSlug } from "../GameContext";
-import { useCreateModerationCommand } from "../hooks/useModerationControl";
+import { useModerationCommandSubmit } from "../hooks/useModerationCommandSubmit";
 import { useNotification } from "../NotificationCenter";
 
 interface Props {
@@ -18,7 +18,7 @@ const ServerModerationModal: React.FC<Props> = ({
 }) => {
   const gameSlug = useGameSlug();
   const notification = useNotification();
-  const createCommand = useCreateModerationCommand(gameSlug);
+  const { submitCommand, isSubmitting } = useModerationCommandSubmit(gameSlug);
   const [bannerMessage, setBannerMessage] = useState("");
   const [shutdownReason, setShutdownReason] = useState("");
 
@@ -34,36 +34,26 @@ const ServerModerationModal: React.FC<Props> = ({
       return;
     }
 
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: message === "off" ? "Clearing the server banner." : "Sending banner update to the live server.",
-        durationMs: null,
-      });
-      await createCommand.mutateAsync({
+      await submitCommand({
         action: "server_announcement",
         serverId,
         message,
-      });
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message: message === "off" ? "Server banner clear request sent." : "Server banner request sent.",
+      }, {
+        pendingMessage:
+          message === "off"
+            ? "Waiting for the banner clear to finish on the live server."
+            : "Waiting for the banner update to finish on the live server.",
+        successMessage: () =>
+          message === "off"
+            ? "Server banner cleared."
+            : "Server banner updated.",
+        failureMessage: (_command, error) =>
+          error?.message ?? "Failed to queue server banner.",
       });
       onClose();
-    } catch (submitError) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          submitError instanceof Error
-            ? submitError.message
-            : "Failed to queue server banner.",
-      });
+    } catch {
+      return;
     }
   };
 
@@ -76,36 +66,20 @@ const ServerModerationModal: React.FC<Props> = ({
       return;
     }
 
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: "Sending shutdown request to the live server.",
-        durationMs: null,
-      });
-      await createCommand.mutateAsync({
+      await submitCommand({
         action: "shutdown_server",
         serverId,
         reason: shutdownReason.trim() || "Server shutdown requested by staff",
-      });
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message: "Server shutdown request sent.",
+      }, {
+        pendingMessage: "Waiting for the server shutdown to start.",
+        successMessage: () => "Server shutdown started.",
+        failureMessage: (_command, error) =>
+          error?.message ?? "Failed to queue server shutdown.",
       });
       onClose();
-    } catch (submitError) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          submitError instanceof Error
-            ? submitError.message
-            : "Failed to queue server shutdown.",
-      });
+    } catch {
+      return;
     }
   };
 
@@ -145,15 +119,15 @@ const ServerModerationModal: React.FC<Props> = ({
               className="view-map"
               type="button"
               onClick={() => void queueBanner(bannerMessage)}
-              disabled={createCommand.isPending}
+              disabled={isSubmitting}
             >
-              {createCommand.isPending ? "Queueing..." : "Set Banner"}
+              {isSubmitting ? "Queueing..." : "Set Banner"}
             </button>
             <button
               className="view-map"
               type="button"
               onClick={() => void queueBanner("off")}
-              disabled={createCommand.isPending}
+              disabled={isSubmitting}
             >
               Clear Banner
             </button>
@@ -175,7 +149,7 @@ const ServerModerationModal: React.FC<Props> = ({
             className="view-map"
             type="button"
             onClick={onClose}
-            disabled={createCommand.isPending}
+            disabled={isSubmitting}
             style={{ background: "transparent", color: "inherit" }}
           >
             Cancel
@@ -184,10 +158,10 @@ const ServerModerationModal: React.FC<Props> = ({
             className="join-button"
             type="button"
             onClick={() => void queueShutdown()}
-            disabled={createCommand.isPending}
+            disabled={isSubmitting}
             style={{ background: "#ef4444", color: "#0b0f1e" }}
           >
-            {createCommand.isPending ? "Queueing..." : "Shutdown Server"}
+            {isSubmitting ? "Queueing..." : "Shutdown Server"}
           </button>
         </div>
       </div>

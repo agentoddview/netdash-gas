@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useAuth } from "../../AuthGate";
 import { useGameSlug } from "../../GameContext";
 import { useLivePlayers } from "../../hooks/useLivePlayers";
-import { useCreateModerationCommand } from "../../hooks/useModerationControl";
+import { useModerationCommandSubmit } from "../../hooks/useModerationCommandSubmit";
 import { useNotification } from "../../NotificationCenter";
 import type { ModActionPlayer } from "./ModActionButton";
 
@@ -46,7 +46,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
   const gameSlug = useGameSlug();
   const notification = useNotification();
   const { data: livePlayersData } = useLivePlayers();
-  const createCommand = useCreateModerationCommand(gameSlug);
+  const { submitCommand, isSubmitting } = useModerationCommandSubmit(gameSlug);
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("60");
@@ -93,15 +93,8 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
       }
     }
 
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: `Sending ${QUICK_ACTION_LABELS[action].toLowerCase()} for ${player.displayName || player.username}.`,
-        durationMs: null,
-      });
-      await createCommand.mutateAsync({
+      await submitCommand({
         action,
         serverId,
         userId: player.userId,
@@ -115,24 +108,17 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
             : reason.trim(),
         durationMinutes:
           action === "temp_ban_player" ? Number(durationMinutes) : undefined,
-      });
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message: `${QUICK_ACTION_LABELS[action]} sent for ${player.displayName || player.username}.`,
+      }, {
+        pendingMessage: `Waiting for ${QUICK_ACTION_LABELS[action].toLowerCase()} to finish for ${player.displayName || player.username}.`,
+        successMessage: () =>
+          `${QUICK_ACTION_LABELS[action]} succeeded for ${player.displayName || player.username}.`,
+        failureMessage: (_command, error) =>
+          error?.message ??
+          `Failed to queue ${QUICK_ACTION_LABELS[action].toLowerCase()}.`,
       });
       closeAfterSuccess();
-    } catch (submitError) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          submitError instanceof Error
-            ? submitError.message
-            : `Failed to queue ${QUICK_ACTION_LABELS[action].toLowerCase()}.`,
-      });
+    } catch {
+      return;
     }
   };
 
@@ -146,38 +132,24 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
       return;
     }
 
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: `Sending ${action === "private_message_player" ? "private message" : "alert"} for ${player.displayName || player.username}.`,
-        durationMs: null,
-      });
-      await createCommand.mutateAsync({
+      await submitCommand({
         action,
         serverId,
         userId: player.userId,
         targetUsername: player.username,
         message: message.trim(),
-      });
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message: `${action === "private_message_player" ? "Private message" : "Alert"} sent for ${player.displayName || player.username}.`,
+      }, {
+        pendingMessage: `Waiting for ${action === "private_message_player" ? "private message" : "alert"} to reach ${player.displayName || player.username}.`,
+        successMessage: () =>
+          `${action === "private_message_player" ? "Private message" : "Alert"} succeeded for ${player.displayName || player.username}.`,
+        failureMessage: (_command, error) =>
+          error?.message ??
+          `Failed to queue ${action === "private_message_player" ? "private message" : "alert"}.`,
       });
       closeAfterSuccess();
-    } catch (submitError) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          submitError instanceof Error
-            ? submitError.message
-            : `Failed to queue ${action === "private_message_player" ? "private message" : "alert"}.`,
-      });
+    } catch {
+      return;
     }
   };
 
@@ -194,79 +166,49 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
       return;
     }
 
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: `Teleporting ${player.displayName || player.username}.`,
-        durationMs: null,
-      });
-      await createCommand.mutateAsync({
+      await submitCommand({
         action: "teleport_player",
         serverId,
         userId: player.userId,
         targetUsername: player.username,
         destinationUserId: destinationPlayer.userId,
         destinationUsername: destinationPlayer.username,
-      });
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message: `${player.displayName || player.username} will be teleported to ${destinationPlayer.displayName || destinationPlayer.username}.`,
+      }, {
+        pendingMessage: `Waiting for teleport to finish for ${player.displayName || player.username}.`,
+        successMessage: () =>
+          `${player.displayName || player.username} was teleported to ${destinationPlayer.displayName || destinationPlayer.username}.`,
+        failureMessage: (_command, error) =>
+          error?.message ?? "Failed to queue teleport.",
       });
       closeAfterSuccess();
-    } catch (submitError) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          submitError instanceof Error
-            ? submitError.message
-            : "Failed to queue teleport.",
-      });
+    } catch {
+      return;
     }
   };
 
   const submitTeamChange = async () => {
-    let pendingId: number | null = null;
     try {
-      pendingId = notification.show({
-        tone: "pending",
-        title: "Sending...",
-        message: `Sending team change for ${player.displayName || player.username}.`,
-        durationMs: null,
-      });
-      await createCommand.mutateAsync({
+      await submitCommand({
         action: "set_team_player",
         serverId,
         userId: player.userId,
         targetUsername: player.username,
         teamName,
-      });
-      notification.dismiss(pendingId);
-      notification.show({
-        tone: "success",
-        title: "Successful",
-        message: `${player.displayName || player.username} will be moved to ${teamName}.`,
+      }, {
+        pendingMessage: `Waiting for team change to finish for ${player.displayName || player.username}.`,
+        successMessage: () =>
+          `${player.displayName || player.username} was moved to ${teamName}.`,
+        failureMessage: (_command, error) =>
+          error?.message ?? "Failed to queue team change.",
       });
       closeAfterSuccess();
-    } catch (submitError) {
-      if (pendingId !== null) notification.dismiss(pendingId);
-      notification.show({
-        tone: "error",
-        title: "Failed",
-        message:
-          submitError instanceof Error
-            ? submitError.message
-            : "Failed to queue team change.",
-      });
+    } catch {
+      return;
     }
   };
 
-  const buttonDisabled = createCommand.isPending;
+  const buttonDisabled = isSubmitting;
 
   return (
     <div className="mod-modal-overlay" onClick={onClose}>
@@ -323,7 +265,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
               onClick={() => void submitQuickAction(action)}
               disabled={buttonDisabled}
             >
-              {createCommand.isPending ? "Queueing..." : QUICK_ACTION_LABELS[action]}
+              {isSubmitting ? "Queueing..." : QUICK_ACTION_LABELS[action]}
             </button>
           ))}
         </div>
