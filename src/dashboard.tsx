@@ -778,6 +778,11 @@ const DashboardPage: React.FC = () => {
                               selected={selectedPlayerId === player.userId}
                               compact={compactLists}
                               hideCurrentStop
+                              onUsernameClick={() => {
+                                handleSelectServer(server.serverId);
+                                selectPlayer("list", player.userId, server.serverId);
+                                setPanelMode("player");
+                              }}
                               onSelect={() => {
                                 handleSelectServer(server.serverId);
                                 selectPlayer("list", player.userId, server.serverId);

@@ -1,5 +1,4 @@
 import React from "react";
-import { Link } from "react-router-dom";
 import type { Player } from "./dashboard";
 import { getStaffHighlight } from "./dashboard";
 import { ModActionButton } from "./components/moderation/ModActionButton";
@@ -15,6 +14,7 @@ type PlayerRowProps = {
   serverId: string;
   selected?: boolean;
   onSelect?: () => void;
+  onUsernameClick?: () => void;
   profileLinkDisabled?: boolean;
   compact?: boolean;
   hideCurrentStop?: boolean;
@@ -26,6 +26,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
   serverId,
   selected,
   onSelect,
+  onUsernameClick,
   profileLinkDisabled = false,
   compact = false,
   hideCurrentStop = false,
@@ -98,15 +99,20 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
                   {player.username}
                 </strong>
               ) : (
-                <Link
-                  to={`/players/${player.userId}`}
+                <button
+                  type="button"
                   className={`username-link ${selected ? "username-link--selected" : ""}`}
                   style={nameColor ? { color: nameColor } : undefined}
-                  onClick={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (onUsernameClick) {
+                      onUsernameClick();
+                    }
+                  }}
                 >
                   {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
                   {player.username}
-                </Link>
+                </button>
               )}
               <span className="player-row-compact__route-pill">Route {routeLabel}</span>
             </div>
@@ -196,15 +202,20 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
               {player.username}
             </span>
           ) : (
-            <Link
-              to={`/players/${player.userId}`}
+            <button
+              type="button"
               className={`username-link ${selected ? "username-link--selected" : ""}`}
               style={nameColor ? { color: nameColor } : undefined}
-              onClick={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (onUsernameClick) {
+                  onUsernameClick();
+                }
+              }}
             >
               {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
               {player.username}
-            </Link>
+            </button>
           )}
           <p className="muted small">{player.displayName}</p>
         </div>
