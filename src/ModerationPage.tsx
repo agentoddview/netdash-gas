@@ -23,6 +23,7 @@ import {
   canViewModerationHistory,
 } from "./utils/moderationPermissions";
 import type { StaffModerationPreset } from "./staffNavigation";
+import { useNotification } from "./NotificationCenter";
 
 type ActionConfig = {
   value: ModerationActionType;
@@ -47,24 +48,6 @@ type ActionConfig = {
 };
 
 type DurationUnit = "minutes" | "hours" | "days";
-
-type FeedbackScope = "command" | "ban";
-
-type FeedbackTone = "success" | "error" | "info";
-
-type ModerationFeedback = {
-  scope: FeedbackScope;
-  tone: FeedbackTone;
-  message: string;
-};
-
-type CommandToastTone = "pending" | "success" | "error";
-
-type CommandToast = {
-  tone: CommandToastTone;
-  title: string;
-  detail: string;
-};
 
 type LiveTargetPlayer = {
   userId: number;
@@ -996,10 +979,9 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
   const [durationValue, setDurationValue] = useState("1");
   const [durationUnit, setDurationUnit] = useState<DurationUnit>("hours");
   const [formError, setFormError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<ModerationFeedback | null>(null);
-  const [commandToast, setCommandToast] = useState<CommandToast | null>(null);
   const [pendingBanId, setPendingBanId] = useState<string | null>(null);
   const [commandHistoryPage, setCommandHistoryPage] = useState(1);
+  const notification = useNotification();
 
   const deferredPlayerSearch = useDeferredValue(playerSearch);
   const currentAction = getActionConfig(action);
@@ -1103,12 +1085,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
   const isRevokingAnyBan = revokeBan.isPending;
 
   useEffect(() => {
-    if (!commandToast || commandToast.tone === "pending") return undefined;
-    const timeout = window.setTimeout(() => setCommandToast(null), 2800);
-    return () => window.clearTimeout(timeout);
-  }, [commandToast]);
-
-  useEffect(() => {
     if (selectedTargetUserId === null) {
       setSelectedLivePlayer(null);
       return;
@@ -1164,8 +1140,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     setDurationValue(nextDuration.value);
     setDurationUnit(nextDuration.unit);
     setFormError(null);
-    setFeedback(null);
-    setCommandToast(null);
     setCommandHistoryPage(1);
   }, [preset, presetToken]);
 
@@ -1177,8 +1151,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     setPlayerSearch(`${player.displayName} (@${player.username})`);
     setUserIdInput(String(player.userId));
     setFormError(null);
-    setFeedback(null);
-    setCommandToast(null);
     if (currentAction.requiresServer) {
       setSelectedServerId(player.serverId);
     }
@@ -1195,8 +1167,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     setDurationValue("1");
     setDurationUnit("hours");
     setFormError(null);
-    setFeedback(null);
-    setCommandToast(null);
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1204,7 +1174,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     if (isSubmittingCommand) return;
 
     setFormError(null);
-    setCommandToast(null);
 
     if (!maySubmitCommands) {
       setFormError("You do not have permission to submit moderation commands.");
@@ -1295,11 +1264,13 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
       return;
     }
 
+    let pendingId: number | null = null;
     try {
-      setCommandToast({
+      pendingId = notification.show({
         tone: "pending",
         title: "Sending...",
-        detail: `Dispatching ${currentAction.label.toLowerCase()} to the live moderation queue.`,
+        message: `Dispatching ${currentAction.label.toLowerCase()} to the live moderation queue.`,
+        durationMs: null,
       });
 
       const response = await createCommand.mutateAsync({
@@ -1324,10 +1295,11 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
         durationMinutes: durationMinutes ?? undefined,
       });
 
-      setCommandToast({
+      notification.dismiss(pendingId);
+      notification.show({
         tone: "success",
         title: "Successful",
-        detail:
+        message:
           response.message ??
           `${currentAction.label} was sent to the live moderation queue.`,
       });
@@ -1343,10 +1315,11 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
         setDurationUnit("hours");
       }
     } catch (error) {
-      setCommandToast({
+      if (pendingId !== null) notification.dismiss(pendingId);
+      notification.show({
         tone: "error",
         title: "Failed",
-        detail:
+        message:
           error instanceof Error
             ? error.message
             : "Failed to queue moderation command.",
@@ -1366,24 +1339,28 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
     );
     if (!confirmed) return;
 
+    let pendingId: number | null = null;
     try {
       setFormError(null);
       setPendingBanId(ban.id);
-      setFeedback({
-        scope: "ban",
-        tone: "info",
+      pendingId = notification.show({
+        tone: "pending",
+        title: "Sending...",
         message: "Revoking ban...",
+        durationMs: null,
       });
       await revokeBan.mutateAsync({ banId: ban.id });
-      setFeedback({
-        scope: "ban",
+      notification.dismiss(pendingId);
+      notification.show({
         tone: "success",
+        title: "Successful",
         message: "Ban revoked successfully.",
       });
     } catch (error) {
-      setFeedback({
-        scope: "ban",
+      if (pendingId !== null) notification.dismiss(pendingId);
+      notification.show({
         tone: "error",
+        title: "Failed",
         message: error instanceof Error ? error.message : "Failed to revoke ban.",
       });
     } finally {
@@ -1581,12 +1558,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
         </button>
       </div>
 
-      {feedback?.scope === "ban" && (
-        <p className={`moderation-feedback moderation-feedback--${feedback.tone}`}>
-          {feedback.message}
-        </p>
-      )}
-
       {bansQuery.isLoading ? (
         <p className="muted">Loading bans...</p>
       ) : bansQuery.error ? (
@@ -1709,7 +1680,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
               </div>
             </section>
 
-            <section className="panel moderation-command-panel">
+            <section className="panel">
               <div className="panel-header">
                 <div>
                   <p className="muted small">Control Surface</p>
@@ -1719,24 +1690,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
                   </p>
                 </div>
               </div>
-
-              {commandToast && (
-                <div className="moderation-toast-layer" aria-live="polite" aria-atomic="true">
-                  <div
-                    className={`moderation-toast-card moderation-toast-card--${commandToast.tone}`}
-                    role="status"
-                  >
-                    <span
-                      className={`moderation-toast-indicator moderation-toast-indicator--${commandToast.tone}`}
-                      aria-hidden="true"
-                    />
-                    <div className="moderation-toast-copy">
-                      <span className="moderation-toast-title">{commandToast.title}</span>
-                      <span className="moderation-toast-detail">{commandToast.detail}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
 
               <div className="moderation-grid">
                 <form className="moderation-form" onSubmit={handleSubmit}>
@@ -1751,8 +1704,6 @@ const ModerationPage: React.FC<ModerationPageProps> = ({
                           const nextConfig = getActionConfig(nextAction);
                           setAction(nextAction);
                           setFormError(null);
-                          setFeedback(null);
-                          setCommandToast(null);
                           setCommandHistoryPage(1);
                           if (!nextConfig.requiresDestinationPlayer) {
                             setSelectedDestinationUserId("");

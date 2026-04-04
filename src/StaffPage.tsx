@@ -37,6 +37,7 @@ import {
   type StaffRouteState,
   type StaffTab,
 } from "./staffNavigation";
+import { useNotification } from "./NotificationCenter";
 
 const PUNISHMENT_OPTIONS = [
   "Warning",
@@ -355,23 +356,17 @@ const staffStyles = `
 // ─── Toast Component ───────────────────────────────────────────────────────────
 
 function useToast() {
-  const [toast, setToast] = useState<{
-    message: string;
-    type: "error" | "success";
-  } | null>(null);
+  const notification = useNotification();
 
   const show = (message: string, type: "error" | "success") => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
+    notification.show({
+      tone: type,
+      title: type === "success" ? "Successful" : "Failed",
+      message,
+    });
   };
 
-  const el = toast ? (
-    <div className={`staff-toast staff-toast--${toast.type}`}>
-      {toast.message}
-    </div>
-  ) : null;
-
-  return { show, el };
+  return { show, el: null };
 }
 
 // ─── Live Timer ────────────────────────────────────────────────────────────────
@@ -2640,8 +2635,6 @@ const StaffPage: React.FC = () => {
           <MyStatsTab discordUserId={discordUserId} isSeniorSupervisor={isSeniorSupervisor} />
         )}
       </div>
-
-      {toast.el}
     </AppShell>
   );
 };

@@ -21,6 +21,7 @@ import StaffPage from "./StaffPage";
 import MapOnlyPage from "./MapOnlyPage";
 import { DashboardPreferencesProvider } from "./DashboardPreferencesContext";
 import { createStaffControlCenterState } from "./staffNavigation";
+import { NotificationProvider } from "./NotificationCenter";
 
 const queryClient = new QueryClient();
 
@@ -33,40 +34,42 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <GameProvider>
-          <DashboardPreferencesProvider>
-            <AuthGate>
-              <Routes location={backgroundLocation ?? location}>
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/servers" element={<ServersPage />} />
-                <Route path="/servers/:serverId" element={<ServerDetailRedirect />} />
-                <Route path="/players" element={<PlayersPage />} />
-                <Route path="/players/:robloxUserId" element={<PlayerDetailPage />} />
-                <Route path="/statistics" element={<StatisticsPage />} />
-                <Route path="/staff" element={<StaffPage />} />
-                <Route
-                  path="/moderation"
-                  element={
-                    <Navigate
-                      to="/staff"
-                      replace
-                      state={createStaffControlCenterState()}
-                    />
-                  }
-                />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/admin/users" element={<AdminUsersPage />} />
-                <Route path="/map" element={<MapOnlyPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-              {backgroundLocation ? (
-                <Routes>
+        <NotificationProvider>
+          <GameProvider>
+            <DashboardPreferencesProvider>
+              <AuthGate>
+                <Routes location={backgroundLocation ?? location}>
+                  <Route path="/" element={<DashboardPage />} />
+                  <Route path="/servers" element={<ServersPage />} />
+                  <Route path="/servers/:serverId" element={<ServerDetailRedirect />} />
+                  <Route path="/players" element={<PlayersPage />} />
+                  <Route path="/players/:robloxUserId" element={<PlayerDetailPage />} />
+                  <Route path="/statistics" element={<StatisticsPage />} />
+                  <Route path="/staff" element={<StaffPage />} />
+                  <Route
+                    path="/moderation"
+                    element={
+                      <Navigate
+                        to="/staff"
+                        replace
+                        state={createStaffControlCenterState()}
+                      />
+                    }
+                  />
                   <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/admin/users" element={<AdminUsersPage />} />
+                  <Route path="/map" element={<MapOnlyPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
-              ) : null}
-            </AuthGate>
-          </DashboardPreferencesProvider>
-        </GameProvider>
+                {backgroundLocation ? (
+                  <Routes>
+                    <Route path="/settings" element={<SettingsPage />} />
+                  </Routes>
+                ) : null}
+              </AuthGate>
+            </DashboardPreferencesProvider>
+          </GameProvider>
+        </NotificationProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

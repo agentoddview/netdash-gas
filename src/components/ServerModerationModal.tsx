@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useGameSlug } from "../GameContext";
 import { useCreateModerationCommand } from "../hooks/useModerationControl";
+import { useNotification } from "../NotificationCenter";
 
 interface Props {
   isOpen: boolean;
@@ -16,36 +17,57 @@ const ServerModerationModal: React.FC<Props> = ({
   serverName,
 }) => {
   const gameSlug = useGameSlug();
+  const notification = useNotification();
   const createCommand = useCreateModerationCommand(gameSlug);
   const [bannerMessage, setBannerMessage] = useState("");
   const [shutdownReason, setShutdownReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const queueBanner = async (message: string) => {
-    setError(null);
     if (message.trim().length === 0) {
-      setError("Enter banner text, or use Clear Banner.");
+      notification.show({
+        tone: "error",
+        title: "Failed",
+        message: "Enter banner text, or use Clear Banner.",
+      });
       return;
     }
 
+    let pendingId: number | null = null;
     try {
+      pendingId = notification.show({
+        tone: "pending",
+        title: "Sending...",
+        message: message === "off" ? "Clearing the server banner." : "Sending banner update to the live server.",
+        durationMs: null,
+      });
       await createCommand.mutateAsync({
         action: "server_announcement",
         serverId,
         message,
       });
+      notification.dismiss(pendingId);
+      notification.show({
+        tone: "success",
+        title: "Successful",
+        message: message === "off" ? "Server banner clear request sent." : "Server banner request sent.",
+      });
       onClose();
     } catch (submitError) {
-      setError(
-        submitError instanceof Error ? submitError.message : "Failed to queue server banner."
-      );
+      if (pendingId !== null) notification.dismiss(pendingId);
+      notification.show({
+        tone: "error",
+        title: "Failed",
+        message:
+          submitError instanceof Error
+            ? submitError.message
+            : "Failed to queue server banner.",
+      });
     }
   };
 
   const queueShutdown = async () => {
-    setError(null);
     if (
       !window.confirm(
         "Queue a shutdown for this live server? Players will be kicked when the command runs."
@@ -54,17 +76,36 @@ const ServerModerationModal: React.FC<Props> = ({
       return;
     }
 
+    let pendingId: number | null = null;
     try {
+      pendingId = notification.show({
+        tone: "pending",
+        title: "Sending...",
+        message: "Sending shutdown request to the live server.",
+        durationMs: null,
+      });
       await createCommand.mutateAsync({
         action: "shutdown_server",
         serverId,
         reason: shutdownReason.trim() || "Server shutdown requested by staff",
       });
+      notification.dismiss(pendingId);
+      notification.show({
+        tone: "success",
+        title: "Successful",
+        message: "Server shutdown request sent.",
+      });
       onClose();
     } catch (submitError) {
-      setError(
-        submitError instanceof Error ? submitError.message : "Failed to queue server shutdown."
-      );
+      if (pendingId !== null) notification.dismiss(pendingId);
+      notification.show({
+        tone: "error",
+        title: "Failed",
+        message:
+          submitError instanceof Error
+            ? submitError.message
+            : "Failed to queue server shutdown.",
+      });
     }
   };
 
@@ -128,12 +169,6 @@ const ServerModerationModal: React.FC<Props> = ({
             rows={3}
           />
         </div>
-
-        {error && (
-          <p className="mod-error" role="alert">
-            {error}
-          </p>
-        )}
 
         <div className="mod-actions" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
           <button
