@@ -1596,6 +1596,14 @@ export const globalStyles = `
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+    padding: 0;
+    border: none;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
   }
 
   .username-link:hover {
