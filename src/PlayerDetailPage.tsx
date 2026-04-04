@@ -661,47 +661,97 @@ const playerDetailStyles = `
     background: rgba(255, 255, 255, 0.02);
   }
 
-  .session-history-grid {
-    display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  @media (max-width: 900px) {
-    .session-history-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
   .session-history-list {
     display: grid;
     gap: 10px;
   }
 
-  .session-history-row {
-    width: 100%;
-    text-align: left;
-    padding: 12px;
-    border-radius: 14px;
-    border: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.03);
-    color: var(--text);
-    cursor: pointer;
-    display: grid;
-    gap: 6px;
+  .session-history-list--stacked {
+    gap: 14px;
   }
 
-  .session-history-row--active {
-    border-color: rgba(96, 165, 250, 0.6);
-    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.2);
-  }
-
-  .session-history-row-top {
+  .session-history-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
     flex-wrap: wrap;
+  }
+
+  .session-history-filters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .session-history-filter {
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--muted);
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .session-history-filter--active {
+    color: var(--text);
+    border-color: rgba(96, 165, 250, 0.45);
+    background: rgba(37, 99, 235, 0.18);
+    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.2);
+  }
+
+  .session-history-card {
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.03);
+    overflow: hidden;
+  }
+
+  .session-history-card--active {
+    border-color: rgba(96, 165, 250, 0.55);
+    box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.18);
+  }
+
+  .session-history-card__summary {
+    width: 100%;
+    text-align: left;
+    padding: 14px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    display: grid;
+    gap: 12px;
+  }
+
+  .session-history-card__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .session-history-card__title-group {
+    min-width: 0;
+    display: grid;
+    gap: 8px;
+  }
+
+  .session-history-card__badges {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .session-history-card__arrow {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   .session-history-row-title {
@@ -709,37 +759,47 @@ const playerDetailStyles = `
     font-weight: 700;
   }
 
-  .session-history-row-meta {
-    font-size: 12px;
-    color: var(--muted);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .session-history-row-routes {
-    font-size: 12px;
-    color: var(--muted);
-  }
-
-  .session-history-detail {
+  .session-history-card__meta-grid {
     display: grid;
-    gap: 12px;
-  }
-
-  .session-history-summary-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 10px;
   }
 
-  .session-history-summary-card {
+  .session-history-card__meta-item {
     border-radius: 12px;
-    border: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.03);
-    padding: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: rgba(255, 255, 255, 0.02);
+    padding: 10px 12px;
     display: grid;
     gap: 4px;
+  }
+
+  .session-history-card__chips {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .session-history-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .session-history-card__detail {
+    display: grid;
+    gap: 12px;
+    padding: 0 14px 14px;
   }
 
   .session-history-summary-label {
@@ -768,6 +828,14 @@ const playerDetailStyles = `
   .session-history-runs-list {
     display: grid;
     gap: 10px;
+  }
+
+  .session-history-events__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
   }
 
   .session-history-event {
@@ -826,6 +894,12 @@ const playerDetailStyles = `
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  @media (max-width: 900px) {
+    .session-history-card__meta-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 `;
 

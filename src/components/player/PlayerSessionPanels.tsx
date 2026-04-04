@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import type { RouteRunDetail, RouteRunSummary } from "../../api/routeRuns";
 import type { RouteProgressSnapshot } from "../../routeProgress/routeProgress";
 import RouteProgressRing from "../RouteProgressRing";
@@ -473,6 +473,91 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
   onLoadMore,
   onSelectSession,
 }) => {
+  const [filter, setFilter] = useState<
+    "all" | "live" | "ended" | "bus_operator" | "passenger" | "other"
+  >("all");
+  const [expandedEvents, setExpandedEvents] = useState<Record<number, boolean>>(
+    {}
+  );
+
+  const filteredSessions = useMemo(() => {
+    return sessions.filter((session) => {
+      switch (filter) {
+        case "live":
+          return session.isActive;
+        case "ended":
+          return !session.isActive;
+        case "bus_operator":
+          return (session.lastTeam ?? session.lastRole ?? "")
+            .toLowerCase()
+            .includes("bus operator");
+        case "passenger":
+          return (session.lastTeam ?? session.lastRole ?? "")
+            .toLowerCase()
+            .includes("passenger");
+        case "other": {
+          const team = (session.lastTeam ?? session.lastRole ?? "").toLowerCase();
+          return !session.isActive &&
+            !team.includes("bus operator") &&
+            !team.includes("passenger");
+        }
+        default:
+          return true;
+      }
+    });
+  }, [filter, sessions]);
+
+  const activeDetailSessionId = selectedSession?.id ?? null;
+  const previewEvents =
+    selectedSessionId !== null && selectedSessionId === activeDetailSessionId
+      ? sessionEvents
+      : [];
+  const previewRouteRuns =
+    selectedSessionId !== null && selectedSessionId === activeDetailSessionId
+      ? sessionRouteRuns
+      : [];
+
+  const filterOptions: Array<{
+    value: "all" | "live" | "ended" | "bus_operator" | "passenger" | "other";
+    label: string;
+  }> = [
+    { value: "all", label: "All" },
+    { value: "live", label: "Live" },
+    { value: "ended", label: "Ended" },
+    { value: "bus_operator", label: "Bus Operator" },
+    { value: "passenger", label: "Passenger" },
+    { value: "other", label: "Other" },
+  ];
+
+  const deriveTeams = (session: PlayerSession, events: PlayerEvent[]) => {
+    const seen = new Set<string>();
+    const push = (value: string | null | undefined) => {
+      if (typeof value !== "string") return;
+      const trimmed = value.trim();
+      if (!trimmed) return;
+      seen.add(trimmed);
+    };
+    push(session.lastTeam);
+    push(session.lastRole);
+    for (const event of events) {
+      if (event.type !== "team_changed") continue;
+      const payload = event.payload ?? null;
+      const previous =
+        payload && typeof payload.previous === "object" && payload.previous
+          ? (payload.previous as Record<string, unknown>)
+          : null;
+      const current =
+        payload && typeof payload.current === "object" && payload.current
+          ? (payload.current as Record<string, unknown>)
+          : null;
+      push(typeof previous?.team === "string" ? previous.team : null);
+      push(typeof previous?.role === "string" ? previous.role : null);
+      push(typeof current?.team === "string" ? current.team : null);
+      push(typeof current?.role === "string" ? current.role : null);
+    }
+    return Array.from(seen);
+  };
+
   return (
     <section className="panel">
       <div className="panel-header">
@@ -480,19 +565,35 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
           <p className="muted small">History</p>
           <h3 style={{ margin: 0 }}>Session History</h3>
           <p className="muted">
-            Join and leave boundaries, route runs, and ordered event logs.
+            Recent-first sessions with team changes, routes, and event previews.
           </p>
         </div>
-        {nextCursor ? (
-          <button
-            type="button"
-            className="view-map"
-            onClick={onLoadMore}
-            disabled={isFetchingMore}
-          >
-            {isFetchingMore ? "Loading..." : "Load Older Sessions"}
-          </button>
-        ) : null}
+        <div className="session-history-toolbar">
+          <div className="session-history-filters">
+            {filterOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`session-history-filter${
+                  filter === option.value ? " session-history-filter--active" : ""
+                }`}
+                onClick={() => setFilter(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {nextCursor ? (
+            <button
+              type="button"
+              className="view-map"
+              onClick={onLoadMore}
+              disabled={isFetchingMore}
+            >
+              {isFetchingMore ? "Loading..." : "Load Older Sessions"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {sessionsLoading && sessions.length === 0 ? (
@@ -506,184 +607,240 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
       ) : null}
 
       {sessions.length > 0 ? (
-        <div className="session-history-grid">
-          <div className="session-history-list">
-            {sessions.map((session) => (
-              <button
+        <div className="session-history-list session-history-list--stacked">
+          {filteredSessions.map((session) => {
+            const isExpanded = selectedSessionId === session.id;
+            const rowEvents =
+              isExpanded && activeDetailSessionId === session.id ? previewEvents : [];
+            const rowRouteRuns =
+              isExpanded && activeDetailSessionId === session.id ? previewRouteRuns : [];
+            const rowTeams = deriveTeams(session, rowEvents);
+            const showAllEvents = Boolean(expandedEvents[session.id]);
+            const visibleEvents = showAllEvents ? rowEvents : rowEvents.slice(0, 5);
+
+            return (
+              <article
                 key={session.id}
-                type="button"
-                className={`session-history-row${
-                  selectedSessionId === session.id ? " session-history-row--active" : ""
+                className={`session-history-card${
+                  isExpanded ? " session-history-card--active" : ""
                 }`}
-                onClick={() => onSelectSession(session.id)}
               >
-                <div className="session-history-row-top">
-                  <span className="session-history-row-title">
-                    {session.isActive ? "Current session" : `Session #${session.id}`}
-                  </span>
-                  <span className="pill">
-                    {session.isActive ? "Live" : formatPlayTime(session.durationSeconds)}
-                  </span>
-                </div>
-                <div className="session-history-row-meta">
-                  <span>Join {formatEpochSeconds(session.joinedAt)}</span>
-                  <span>
-                    {session.leftAt
-                      ? `Leave ${formatEpochSeconds(session.leftAt)}`
-                      : "Still active"}
-                  </span>
-                </div>
-                <div className="session-history-row-routes">
-                  Routes:{" "}
-                  {session.routeCodes.length > 0 ? session.routeCodes.join(", ") : "None"}
-                </div>
-              </button>
-            ))}
-          </div>
-
-          <div className="session-history-detail">
-            {selectedSession ? (
-              <>
-                <div className="session-history-summary-grid">
-                  <div className="session-history-summary-card">
-                    <span className="session-history-summary-label">Joined</span>
-                    <span className="session-history-summary-value">
-                      {formatEpochSeconds(selectedSession.joinedAt)}
-                    </span>
-                  </div>
-                  <div className="session-history-summary-card">
-                    <span className="session-history-summary-label">Left</span>
-                    <span className="session-history-summary-value">
-                      {selectedSession.leftAt
-                        ? formatEpochSeconds(selectedSession.leftAt)
-                        : "Still active"}
-                    </span>
-                  </div>
-                  <div className="session-history-summary-card">
-                    <span className="session-history-summary-label">Duration</span>
-                    <span className="session-history-summary-value">
-                      {formatPlayTime(selectedSession.durationSeconds)}
-                    </span>
-                  </div>
-                  <div className="session-history-summary-card">
-                    <span className="session-history-summary-label">Routes</span>
-                    <span className="session-history-summary-value">
-                      {formatNumber(selectedSession.routeCount)}
-                    </span>
-                  </div>
-                  <div className="session-history-summary-card">
-                    <span className="session-history-summary-label">Events</span>
-                    <span className="session-history-summary-value">
-                      {formatNumber(selectedSession.eventCount)}
-                    </span>
-                  </div>
-                  <div className="session-history-summary-card">
-                    <span className="session-history-summary-label">Last Cash</span>
-                    <span className="session-history-summary-value">
-                      {selectedSession.lastCash === null
-                        ? "N/A"
-                        : `$${formatNumber(selectedSession.lastCash)}`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="session-history-runs">
-                  <div>
-                    <p className="muted small" style={{ margin: 0 }}>Session Routes</p>
-                    <h4 style={{ margin: "4px 0 0" }}>Routes driven during this session</h4>
-                  </div>
-                  {sessionRouteRuns.length > 0 ? (
-                    <div className="session-history-runs-list">
-                      {sessionRouteRuns.map((run) => (
-                        <div key={run.id} className="session-history-run">
-                          <div>
-                            <div className="session-history-run-title">
-                              {run.route_code ?? "Unknown route"}
-                            </div>
-                            <div className="session-history-run-meta">
-                              <span>{run.vehicle ?? "Unknown vehicle"}</span>
-                              <span>{formatPlayTime(run.duration_s ?? 0)}</span>
-                              <span>{run.point_count ?? 0} points</span>
-                            </div>
-                          </div>
-                          {run.started_at ? (
-                            <span className="table-muted">{formatDate(run.started_at)}</span>
-                          ) : null}
-                        </div>
-                      ))}
+                <button
+                  type="button"
+                  className="session-history-card__summary"
+                  onClick={() => onSelectSession(session.id)}
+                >
+                  <div className="session-history-card__top">
+                    <div className="session-history-card__title-group">
+                      <span className="session-history-row-title">
+                        {session.isActive ? "Current session" : `Session #${session.id}`}
+                      </span>
+                      <div className="session-history-card__badges">
+                        <span className="pill">
+                          {session.isActive ? "Live" : formatPlayTime(session.durationSeconds)}
+                        </span>
+                        {session.lastTeam || session.lastRole ? (
+                          <span className="pill">
+                            {session.lastTeam ?? session.lastRole}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                  ) : (
-                    <p className="muted" style={{ margin: 0 }}>
-                      No route runs recorded for this session.
-                    </p>
-                  )}
-                </div>
-
-                <div className="session-history-events">
-                  <div>
-                    <p className="muted small" style={{ margin: 0 }}>Event Log</p>
-                    <h4 style={{ margin: "4px 0 0" }}>Ordered session activity</h4>
+                    <span className="session-history-card__arrow">
+                      {isExpanded ? "Hide" : "Open"}
+                    </span>
                   </div>
-                  {sessionDetailLoading ? (
-                    <p className="muted" style={{ margin: 0 }}>
-                      Loading session activity...
-                    </p>
-                  ) : null}
-                  {sessionDetailError ? (
-                    <p className="inline-error">
-                      Unable to load session activity: {sessionDetailError}
-                    </p>
-                  ) : null}
-                  {!sessionDetailLoading && !sessionDetailError && sessionEvents.length === 0 ? (
-                    <p className="muted" style={{ margin: 0 }}>
-                      No event log entries recorded for this session.
-                    </p>
-                  ) : null}
-                  {!sessionDetailLoading && !sessionDetailError && sessionEvents.length > 0 ? (
-                    <div className="session-history-events-list">
-                      {sessionEvents.map((event) => {
-                        const description = describePlayerEvent(event);
-                        const category = coerceNotificationCategory(description.category);
-                        return (
-                          <article
-                            key={event.id}
-                            className="session-history-event"
-                            style={
-                              {
-                                "--session-event-color":
-                                  PLAYER_EVENT_CATEGORY_COLORS[category],
-                              } as React.CSSProperties
+
+                  <div className="session-history-card__meta-grid">
+                    <div className="session-history-card__meta-item">
+                      <span className="session-history-summary-label">Joined</span>
+                      <span className="session-history-summary-value">
+                        {formatEpochSeconds(session.joinedAt)}
+                      </span>
+                    </div>
+                    <div className="session-history-card__meta-item">
+                      <span className="session-history-summary-label">Left</span>
+                      <span className="session-history-summary-value">
+                        {session.leftAt
+                          ? formatEpochSeconds(session.leftAt)
+                          : "Still active"}
+                      </span>
+                    </div>
+                    <div className="session-history-card__meta-item">
+                      <span className="session-history-summary-label">Duration</span>
+                      <span className="session-history-summary-value">
+                        {formatPlayTime(session.durationSeconds)}
+                      </span>
+                    </div>
+                    <div className="session-history-card__meta-item">
+                      <span className="session-history-summary-label">Routes</span>
+                      <span className="session-history-summary-value">
+                        {formatNumber(session.routeCount)}
+                      </span>
+                    </div>
+                    <div className="session-history-card__meta-item">
+                      <span className="session-history-summary-label">Events</span>
+                      <span className="session-history-summary-value">
+                        {formatNumber(session.eventCount)}
+                      </span>
+                    </div>
+                    <div className="session-history-card__meta-item">
+                      <span className="session-history-summary-label">Last Cash</span>
+                      <span className="session-history-summary-value">
+                        {session.lastCash === null
+                          ? "N/A"
+                          : `$${formatNumber(session.lastCash)}`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="session-history-card__chips">
+                    <span className="session-history-chip">
+                      Routes:{" "}
+                      {session.routeCodes.length > 0
+                        ? session.routeCodes.join(", ")
+                        : "None"}
+                    </span>
+                    <span className="session-history-chip">
+                      Teams: {rowTeams.length > 0 ? rowTeams.join(", ") : "Unknown"}
+                    </span>
+                  </div>
+                </button>
+
+                {isExpanded ? (
+                  <div className="session-history-card__detail">
+                    <div className="session-history-runs">
+                      <div>
+                        <p className="muted small" style={{ margin: 0 }}>
+                          Session Routes
+                        </p>
+                        <h4 style={{ margin: "4px 0 0" }}>
+                          Routes driven during this session
+                        </h4>
+                      </div>
+                      {sessionDetailLoading ? (
+                        <p className="muted" style={{ margin: 0 }}>
+                          Loading session detail...
+                        </p>
+                      ) : null}
+                      {!sessionDetailLoading && rowRouteRuns.length > 0 ? (
+                        <div className="session-history-runs-list">
+                          {rowRouteRuns.map((run) => (
+                            <div key={run.id} className="session-history-run">
+                              <div>
+                                <div className="session-history-run-title">
+                                  {run.route_code ?? "Unknown route"}
+                                </div>
+                                <div className="session-history-run-meta">
+                                  <span>{run.vehicle ?? "Unknown vehicle"}</span>
+                                  <span>{formatPlayTime(run.duration_s ?? 0)}</span>
+                                  <span>{run.point_count ?? 0} points</span>
+                                </div>
+                              </div>
+                              {run.started_at ? (
+                                <span className="table-muted">
+                                  {formatDate(run.started_at)}
+                                </span>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                      {!sessionDetailLoading && rowRouteRuns.length === 0 ? (
+                        <p className="muted" style={{ margin: 0 }}>
+                          No route runs recorded for this session.
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="session-history-events">
+                      <div className="session-history-events__header">
+                        <div>
+                          <p className="muted small" style={{ margin: 0 }}>
+                            Event Log
+                          </p>
+                          <h4 style={{ margin: "4px 0 0" }}>
+                            Ordered session activity
+                          </h4>
+                        </div>
+                        {rowEvents.length > 5 ? (
+                          <button
+                            type="button"
+                            className="view-map"
+                            onClick={() =>
+                              setExpandedEvents((current) => ({
+                                ...current,
+                                [session.id]: !current[session.id],
+                              }))
                             }
                           >
-                            <div className="session-history-event-top">
-                              <span className="session-history-event-title">
-                                {description.title}
-                              </span>
-                              <span className="session-history-event-time">
-                                {formatEpochSeconds(event.ts)}
-                              </span>
-                            </div>
-                            {description.detail ? (
-                              <span className="session-history-event-detail">
-                                {description.detail}
-                              </span>
-                            ) : null}
-                            {event.type === "cash_changed" ? (
-                              <span className="session-history-event-detail">
-                                Cash delta {formatSignedCurrency(event.value ?? null)}. See cash log below for the full balance history.
-                              </span>
-                            ) : null}
-                          </article>
-                        );
-                      })}
+                            {showAllEvents ? "Show Fewer Events" : "Show All Events"}
+                          </button>
+                        ) : null}
+                      </div>
+                      {sessionDetailError && activeDetailSessionId === session.id ? (
+                        <p className="inline-error">
+                          Unable to load session activity: {sessionDetailError}
+                        </p>
+                      ) : null}
+                      {!sessionDetailLoading &&
+                      !sessionDetailError &&
+                      rowEvents.length === 0 ? (
+                        <p className="muted" style={{ margin: 0 }}>
+                          No event log entries recorded for this session.
+                        </p>
+                      ) : null}
+                      {!sessionDetailLoading &&
+                      !sessionDetailError &&
+                      rowEvents.length > 0 ? (
+                        <div className="session-history-events-list">
+                          {visibleEvents.map((event) => {
+                            const description = describePlayerEvent(event);
+                            const category = coerceNotificationCategory(
+                              description.category
+                            );
+                            return (
+                              <article
+                                key={event.id}
+                                className="session-history-event"
+                                style={
+                                  {
+                                    "--session-event-color":
+                                      PLAYER_EVENT_CATEGORY_COLORS[category],
+                                  } as React.CSSProperties
+                                }
+                              >
+                                <div className="session-history-event-top">
+                                  <span className="session-history-event-title">
+                                    {description.title}
+                                  </span>
+                                  <span className="session-history-event-time">
+                                    {formatEpochSeconds(event.ts)}
+                                  </span>
+                                </div>
+                                {description.detail ? (
+                                  <span className="session-history-event-detail">
+                                    {description.detail}
+                                  </span>
+                                ) : null}
+                                {event.type === "cash_changed" ? (
+                                  <span className="session-history-event-detail">
+                                    Cash delta{" "}
+                                    {formatSignedCurrency(event.value ?? null)}. See
+                                    cash log below for the full balance history.
+                                  </span>
+                                ) : null}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <p className="muted">Select a session to inspect its event log.</p>
-            )}
-          </div>
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       ) : null}
     </section>
