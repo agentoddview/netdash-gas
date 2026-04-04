@@ -6,7 +6,7 @@ import { ModActionButton } from "./components/moderation/ModActionButton";
 import { nameColorForPlayer } from "./utils/nameColor";
 import { Avatar } from "./components/Avatar";
 import PlayerStats from "./components/PlayerStats";
-import CompactProgressRow from "./components/CompactProgressRow";
+import RouteProgressRing from "./components/RouteProgressRing";
 import { buildRouteProgressFromLiveData } from "./routeProgress/routeProgress";
 
 type PlayerRowProps = {
@@ -17,6 +17,7 @@ type PlayerRowProps = {
   onSelect?: () => void;
   profileLinkDisabled?: boolean;
   compact?: boolean;
+  hideCurrentStop?: boolean;
 };
 
 const PlayerRow: React.FC<PlayerRowProps> = ({
@@ -27,11 +28,14 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
   onSelect,
   profileLinkDisabled = false,
   compact = false,
+  hideCurrentStop = false,
 }) => {
   const { color: highlightColor, icon: roleIcon } = getStaffHighlight(player.rank);
   const nameColor =
-    nameColorForPlayer({ groupRank: player.rank ? Number(player.rank) : undefined, role: player.role }) ||
-    highlightColor;
+    nameColorForPlayer({
+      groupRank: player.rank ? Number(player.rank) : undefined,
+      role: player.role,
+    }) || highlightColor;
   const milesValue =
     typeof player.gameMiles === "number"
       ? player.gameMiles
@@ -51,43 +55,95 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
     currentStop: player.currentStopCode ?? null,
     nextStop: player.nextStop ?? null,
   });
+  const routeLabel =
+    player.routeCode === null ||
+    player.routeCode === undefined ||
+    player.routeCode === ""
+      ? "N/A"
+      : String(player.routeCode);
+  const nextStopLabel =
+    typeof player.nextStop === "string" && player.nextStop.trim().length > 0
+      ? player.nextStop.trim()
+      : "N/A";
+  const cashLabel =
+    typeof player.cash === "number" && Number.isFinite(player.cash)
+      ? player.cash.toLocaleString()
+      : "0";
+  const busLabel =
+    typeof player.bus === "string" && player.bus.trim().length > 0
+      ? player.bus.trim()
+      : "No bus";
+  const vehicleLabel =
+    vehicleDisplay === null || vehicleDisplay === undefined || vehicleDisplay === ""
+      ? "No vehicle"
+      : String(vehicleDisplay);
 
   if (compact) {
-    return (
-      <CompactProgressRow
-        avatar={
+    const compactContent = (
+      <>
+        <div className="player-row-compact__identity">
           <Avatar
             src={avatarUrl(player.userId)}
             alt={`${player.username} avatar`}
             className="avatar"
           />
-        }
-        primary={player.username}
-        secondary={
-          <span style={nameColor ? { color: nameColor } : undefined}>
-            @{player.displayName}
-          </span>
-        }
-        tertiary={player.team || player.role || "No team"}
-        routeLabel={
-          player.routeCode === null ||
-          player.routeCode === undefined ||
-          player.routeCode === ""
-            ? "N/A"
-            : String(player.routeCode)
-        }
-        contextLabel={player.nextStop ?? player.currentStopCode ?? "No stop data"}
-        snapshot={snapshot}
-        onClick={
-          onSelect
-            ? (event) => {
-                event.preventDefault();
-                onSelect();
-              }
-            : undefined
-        }
-        className={selected ? "compact-progress-row--selected" : undefined}
-      />
+          <div className="player-row-compact__copy">
+            <div className="player-row-compact__name-row">
+              <strong
+                className={`username-link ${selected ? "username-link--selected" : ""}`}
+                style={nameColor ? { color: nameColor } : undefined}
+              >
+                {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
+                {player.username}
+              </strong>
+              <span className="player-row-compact__route-pill">Route {routeLabel}</span>
+            </div>
+            <p className="player-row-compact__display">{player.displayName}</p>
+            <div className="player-row-compact__primary-meta">
+              <span className="player-row-compact__meta-pill">
+                Next {nextStopLabel}
+              </span>
+              <span className="player-row-compact__meta-pill player-row-compact__meta-pill--cash">
+                Cash {cashLabel}
+              </span>
+            </div>
+            <div className="player-row-compact__secondary-meta">
+              <span>{busLabel}</span>
+              <span>Vehicle {vehicleLabel}</span>
+            </div>
+          </div>
+        </div>
+        <div className="player-row-compact__ring">
+          <RouteProgressRing
+            snapshot={snapshot}
+            size={50}
+            strokeWidth={7}
+            label="Complete"
+          />
+        </div>
+      </>
+    );
+
+    if (onSelect) {
+      return (
+        <button
+          type="button"
+          className={`player-row player-row--compact ${selected ? "player-row--selected" : ""}`}
+          data-userid={player.userId}
+          onClick={onSelect}
+        >
+          {compactContent}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        className={`player-row player-row--compact ${selected ? "player-row--selected" : ""}`}
+        data-userid={player.userId}
+      >
+        {compactContent}
+      </div>
     );
   }
 
@@ -117,11 +173,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
               className={`username-link ${selected ? "username-link--selected" : ""}`}
               style={nameColor ? { color: nameColor } : undefined}
             >
-              {roleIcon && (
-                <span className="role-icon" aria-hidden="true">
-                  {roleIcon}
-                </span>
-              )}
+              {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
               {player.username}
             </span>
           ) : (
@@ -131,11 +183,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
               style={nameColor ? { color: nameColor } : undefined}
               onClick={(event) => event.stopPropagation()}
             >
-              {roleIcon && (
-                <span className="role-icon" aria-hidden="true">
-                  {roleIcon}
-                </span>
-              )}
+              {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
               {player.username}
             </Link>
           )}
@@ -155,6 +203,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
         currentStopCode={player.currentStopCode ?? null}
         nextStop={player.nextStop ?? null}
         serviceName={player.freedriveEnabled ? "Freedrive" : null}
+        hideCurrentStop={hideCurrentStop}
       />
     </div>
   );

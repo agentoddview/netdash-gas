@@ -10,6 +10,7 @@ export interface PlayerStatsProps {
   currentStopCode?: string | null;
   nextStop?: string | null;
   serviceName?: string | null;
+  hideCurrentStop?: boolean;
 }
 
 const formatNumber = (value: number | null | undefined) => {
@@ -39,6 +40,7 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
   currentStopCode,
   nextStop,
   serviceName,
+  hideCurrentStop = false,
 }) => {
   const stats: { label: string; value: string; title?: string }[] = [];
 
@@ -59,11 +61,13 @@ export const PlayerStats: React.FC<PlayerStatsProps> = ({
       : String(routeCode);
   stats.push({ label: "Route", value: routeValue });
 
-  const stopValue =
-    typeof currentStopCode === "string" && currentStopCode.trim().length > 0
-      ? currentStopCode.trim()
-      : "N/A";
-  stats.push({ label: "Current Stop", value: stopValue, title: stopValue });
+  if (!hideCurrentStop) {
+    const stopValue =
+      typeof currentStopCode === "string" && currentStopCode.trim().length > 0
+        ? currentStopCode.trim()
+        : "N/A";
+    stats.push({ label: "Current Stop", value: stopValue, title: stopValue });
+  }
 
   const nextStopValue =
     typeof nextStop === "string" && nextStop.trim().length > 0

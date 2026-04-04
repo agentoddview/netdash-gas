@@ -94,6 +94,8 @@ type AvatarProxyResponse = {
 };
 
 const API_BASE = import.meta.env.VITE_API_URL;
+const selectedServerStorageKey = (gameSlug: string) =>
+  `netdash-selected-server:${gameSlug}`;
 const headshotApiUrl = (userId: number) => `${API_BASE}/proxy/avatar/${userId}`;
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.netransit.net";
 
@@ -171,9 +173,16 @@ const DashboardPage: React.FC = () => {
   const { compactLists } = useDashboardPreferences();
   const gameSlug = useGameSlug();
   const routeState = (location.state as DashboardRouteState | null) ?? null;
+  const storedSelectedServerId =
+    typeof window !== "undefined"
+      ? window.localStorage.getItem(selectedServerStorageKey(gameSlug))
+      : null;
   const initialSelection = routeState?.dashboardSelection ?? null;
   const initialServerId =
-    routeState?.dashboardServerId ?? initialSelection?.serverId ?? null;
+    routeState?.dashboardServerId ??
+    initialSelection?.serverId ??
+    storedSelectedServerId ??
+    null;
   const initialPanelMode: PanelMode =
     routeState?.dashboardPanelMode ??
     (initialSelection?.kind === "stop"
@@ -198,6 +207,7 @@ const DashboardPage: React.FC = () => {
   const [modServerName, setModServerName] = useState<string>("");
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const consumedDashboardStateKeyRef = useRef<string | null>(null);
+  const serverCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const selectedPlayerId = selected?.kind === "player" ? selected.userId : null;
   const selectedStopName = selected?.kind === "stop" ? selected.stopName : null;
   const selectPlayer = useCallback(
@@ -383,6 +393,27 @@ const DashboardPage: React.FC = () => {
     };
   }, [gameSlug, logout, user?.permissions?.canSeeDashboard]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const key = selectedServerStorageKey(gameSlug);
+    if (selectedServerId) {
+      window.localStorage.setItem(key, selectedServerId);
+    }
+  }, [gameSlug, selectedServerId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const key = selectedServerStorageKey(gameSlug);
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== key || !event.newValue) return;
+      setSelectedServerId((current) =>
+        current === event.newValue ? current : event.newValue
+      );
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [gameSlug]);
+
   // Utility to fetch a single headshot URL using backend proxy
   const fetchHeadshotUrl = async (userId: number): Promise<string | null> => {
     try {
@@ -458,6 +489,15 @@ const DashboardPage: React.FC = () => {
       row.scrollIntoView({ block: "nearest" });
     }
   }, [selectedPlayerId]);
+
+  useEffect(() => {
+    if (panelMode !== "servers" || !selectedServerId) return;
+    const target = serverCardRefs.current[selectedServerId];
+    if (!(target instanceof HTMLElement)) return;
+    requestAnimationFrame(() => {
+      target.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+  }, [panelMode, playersState?.servers?.length, selectedServerId]);
 
   const servers = playersState?.servers || [];
   const currentServerId = selectedServerId ?? servers[0]?.serverId ?? "";
@@ -697,7 +737,13 @@ const DashboardPage: React.FC = () => {
                   const joinUrl = getJoinUrl(server);
                   const isSelected = currentServerId === server.serverId;
                   return (
-                    <div className={`server-card ${isSelected ? "server-card-selected" : ""}`} key={server.serverId}>
+                    <div
+                      className={`server-card ${isSelected ? "server-card-selected" : ""}`}
+                      key={server.serverId}
+                      ref={(node) => {
+                        serverCardRefs.current[server.serverId] = node;
+                      }}
+                    >
                       <div className="server-header">
                         <div>
                           <p className="muted">Server</p>
@@ -739,6 +785,7 @@ const DashboardPage: React.FC = () => {
                               selected={selectedPlayerId === player.userId}
                               profileLinkDisabled
                               compact={compactLists}
+                              hideCurrentStop
                               onSelect={() => {
                                 handleSelectServer(server.serverId);
                                 handleSelectPlayerFromRow(player.userId, server.serverId);
@@ -1164,8 +1211,14 @@ export const globalStyles = `
   }
 
   .server-card-selected {
-    border-color: var(--accent-blue);
-    box-shadow: 0 0 0 1px rgba(76, 169, 255, 0.3), var(--shadow);
+    border-color: #60a5fa;
+    box-shadow:
+      0 0 0 2px rgba(96, 165, 250, 0.4),
+      0 18px 34px rgba(37, 99, 235, 0.14),
+      var(--shadow);
+    background:
+      radial-gradient(circle at top left, rgba(59, 130, 246, 0.14), transparent 52%),
+      rgba(255, 255, 255, 0.04);
   }
 
   .live-map-root {
@@ -1428,6 +1481,93 @@ export const globalStyles = `
     border: 1px solid var(--border);
     border-radius: 10px;
     background: rgba(0, 0, 0, 0.2);
+  }
+
+  .player-row--compact {
+    width: 100%;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    background: rgba(18, 24, 38, 0.88);
+  }
+
+  .player-row-compact__identity {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+
+  .player-row-compact__copy {
+    min-width: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  .player-row-compact__name-row {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .player-row-compact__display {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .player-row-compact__route-pill,
+  .player-row-compact__meta-pill {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .player-row-compact__route-pill {
+    color: #93c5fd;
+  }
+
+  .player-row-compact__primary-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .player-row-compact__meta-pill--cash {
+    color: #fcd34d;
+  }
+
+  .player-row-compact__secondary-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .player-row-compact__ring {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .player-row--selected {
