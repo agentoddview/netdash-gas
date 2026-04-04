@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Shield } from "lucide-react";
 import AppShell from "./components/AppShell";
 import { globalStyles } from "./dashboard";
@@ -31,16 +31,12 @@ import {
   useDelayScheduledShift,
   useStopScheduledShift,
 } from "./hooks/useStaffData";
-
-type StaffTab =
-  | "overview"
-  | "leaderboard"
-  | "controlcenter"
-  | "moderations"
-  | "loa"
-  | "shifts"
-  | "strikes"
-  | "mystats";
+import {
+  isStaffTab,
+  STAFF_CONTROL_CENTER_TARGET,
+  type StaffRouteState,
+  type StaffTab,
+} from "./staffNavigation";
 
 const PUNISHMENT_OPTIONS = [
   "Warning",
@@ -2505,8 +2501,12 @@ const ROLE_LABELS: Record<string, { label: string; color: string }> = {
 
 const StaffPage: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<StaffTab>("overview");
+  const routeState = (location.state as StaffRouteState | null) ?? null;
+  const [activeTab, setActiveTab] = useState<StaffTab>(() =>
+    isStaffTab(routeState?.staffTab) ? routeState.staffTab : "overview"
+  );
   const toast = useToast();
 
   const perms = user?.permissions;
@@ -2543,6 +2543,20 @@ const StaffPage: React.FC = () => {
     { key: "strikes", label: "Strikes", visible: isSeniorSupervisor },
     { key: "mystats", label: "My Stats", visible: true },
   ];
+
+  useEffect(() => {
+    if (!isStaffTab(routeState?.staffTab)) return;
+    setActiveTab(routeState.staffTab);
+  }, [location.key, routeState?.staffTab]);
+
+  useEffect(() => {
+    if (!routeState?.scrollTarget || activeTab !== "controlcenter") return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(routeState.scrollTarget ?? STAFF_CONTROL_CENTER_TARGET);
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, location.key, routeState?.scrollTarget]);
 
   return (
     <AppShell
@@ -2592,7 +2606,15 @@ const StaffPage: React.FC = () => {
           />
         )}
         {activeTab === "leaderboard" && <LeaderboardTab />}
-        {activeTab === "controlcenter" && <ModerationPage embedded />}
+        {activeTab === "controlcenter" && (
+          <div id={STAFF_CONTROL_CENTER_TARGET}>
+            <ModerationPage
+              embedded
+              preset={routeState?.moderationPreset ?? null}
+              presetToken={location.key}
+            />
+          </div>
+        )}
         {activeTab === "moderations" && (
           <ModerationsTab canEdit={isSeniorSupervisor} toast={toast} navigate={navigate} />
         )}

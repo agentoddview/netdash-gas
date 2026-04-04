@@ -8,7 +8,9 @@ import {
   PLAYER_EVENT_CATEGORY_COLORS,
   coerceNotificationCategory,
   describePlayerEvent,
+  type PlayerEventTextPart,
 } from "../../utils/playerEvents";
+import type { StaffModerationPreset } from "../../staffNavigation";
 
 type PlayerLiveSessionPanelProps = {
   serverName: string;
@@ -66,6 +68,8 @@ type SessionHistorySectionProps = {
   formatSignedCurrency: (value: number | null | undefined) => string;
   onLoadMore: () => void;
   onSelectSession: (sessionId: number) => void;
+  onSelectPlayerEventPlayer?: (robloxUserId: number) => void;
+  onOpenModerationAction?: (preset: StaffModerationPreset) => void;
 };
 
 export const PlayerLiveSessionPanel: React.FC<PlayerLiveSessionPanelProps> = ({
@@ -472,6 +476,8 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
   formatSignedCurrency,
   onLoadMore,
   onSelectSession,
+  onSelectPlayerEventPlayer,
+  onOpenModerationAction,
 }) => {
   const [filter, setFilter] = useState<
     "all" | "live" | "ended" | "bus_operator" | "passenger" | "other"
@@ -557,6 +563,46 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
     }
     return Array.from(seen);
   };
+
+  const renderEventParts = (
+    parts: PlayerEventTextPart[],
+    prefix: string
+  ) =>
+    parts.map((part, index) => {
+      const key = `${prefix}-${index}`;
+      switch (part.kind) {
+        case "player":
+          if (!onSelectPlayerEventPlayer) {
+            return <React.Fragment key={key}>{part.text}</React.Fragment>;
+          }
+          return (
+            <button
+              key={key}
+              type="button"
+              className="session-history-event-link"
+              onClick={() => onSelectPlayerEventPlayer(part.robloxUserId)}
+            >
+              {part.text}
+            </button>
+          );
+        case "moderation":
+          if (!onOpenModerationAction) {
+            return <React.Fragment key={key}>{part.text}</React.Fragment>;
+          }
+          return (
+            <button
+              key={key}
+              type="button"
+              className="session-history-event-link session-history-event-link--moderation"
+              onClick={() => onOpenModerationAction(part.preset)}
+            >
+              {part.text}
+            </button>
+          );
+        default:
+          return <React.Fragment key={key}>{part.text}</React.Fragment>;
+      }
+    });
 
   return (
     <section className="panel">
@@ -812,7 +858,10 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
                               >
                                 <div className="session-history-event-top">
                                   <span className="session-history-event-title">
-                                    {description.title}
+                                    {renderEventParts(
+                                      description.titleParts,
+                                      `title-${event.id}`
+                                    )}
                                   </span>
                                   <span className="session-history-event-time">
                                     {formatEpochSeconds(event.ts)}
@@ -820,7 +869,10 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
                                 </div>
                                 {description.detail ? (
                                   <span className="session-history-event-detail">
-                                    {description.detail}
+                                    {renderEventParts(
+                                      description.detailParts,
+                                      `detail-${event.id}`
+                                    )}
                                   </span>
                                 ) : null}
                                 {event.type === "cash_changed" ? (

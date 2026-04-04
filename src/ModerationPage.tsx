@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
 import AppShell from "./components/AppShell";
 import { Avatar } from "./components/Avatar";
 import { useAuth } from "./AuthGate";
@@ -22,6 +22,7 @@ import {
   canViewModerationBans,
   canViewModerationHistory,
 } from "./utils/moderationPermissions";
+import type { StaffModerationPreset } from "./staffNavigation";
 
 type ActionConfig = {
   value: ModerationActionType;
@@ -55,6 +56,14 @@ type ModerationFeedback = {
   scope: FeedbackScope;
   tone: FeedbackTone;
   message: string;
+};
+
+type CommandToastTone = "pending" | "success" | "error";
+
+type CommandToast = {
+  tone: CommandToastTone;
+  title: string;
+  detail: string;
 };
 
 type LiveTargetPlayer = {
@@ -423,6 +432,110 @@ export const moderationStyles = `
     gap: 10px;
   }
 
+  .moderation-command-panel {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .moderation-toast-layer {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    z-index: 4;
+    width: min(320px, calc(100% - 36px));
+    pointer-events: none;
+  }
+
+  .moderation-toast-card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    align-items: start;
+    padding: 12px 14px;
+    border-radius: 16px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background:
+      linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(15, 23, 42, 0.78));
+    box-shadow:
+      0 18px 40px rgba(2, 6, 23, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    animation: moderation-toast-enter 220ms ease both;
+  }
+
+  .moderation-toast-card--pending {
+    border-color: rgba(96, 165, 250, 0.28);
+  }
+
+  .moderation-toast-card--success {
+    border-color: rgba(34, 197, 94, 0.3);
+  }
+
+  .moderation-toast-card--error {
+    border-color: rgba(239, 68, 68, 0.3);
+  }
+
+  .moderation-toast-indicator {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    margin-top: 5px;
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.04);
+  }
+
+  .moderation-toast-indicator--pending {
+    background: #60a5fa;
+    animation: moderation-toast-pulse 1.05s ease-in-out infinite;
+  }
+
+  .moderation-toast-indicator--success {
+    background: #22c55e;
+  }
+
+  .moderation-toast-indicator--error {
+    background: #ef4444;
+  }
+
+  .moderation-toast-copy {
+    display: grid;
+    gap: 3px;
+  }
+
+  .moderation-toast-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .moderation-toast-detail {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  @keyframes moderation-toast-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-10px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes moderation-toast-pulse {
+    0%, 100% {
+      transform: scale(0.95);
+      box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.32);
+    }
+    50% {
+      transform: scale(1.08);
+      box-shadow: 0 0 0 8px rgba(96, 165, 250, 0);
+    }
+  }
+
   .moderation-feedback {
     margin: 0 0 14px 0;
     padding: 12px 14px;
@@ -646,6 +759,12 @@ export const moderationStyles = `
   }
 
   @media (max-width: 720px) {
+    .moderation-toast-layer {
+      position: static;
+      width: 100%;
+      margin-bottom: 14px;
+    }
+
     .moderation-two-up {
       grid-template-columns: 1fr;
     }
@@ -682,6 +801,25 @@ const formatActionLabel = (value: string): string => {
 
 const getActionConfig = (action: ModerationActionType): ActionConfig =>
   ACTIONS.find((entry) => entry.value === action) ?? ACTIONS[0];
+
+const getDurationFormState = (
+  durationMinutes: number | null | undefined
+): { value: string; unit: DurationUnit } => {
+  if (
+    typeof durationMinutes !== "number" ||
+    !Number.isFinite(durationMinutes) ||
+    durationMinutes <= 0
+  ) {
+    return { value: "1", unit: "hours" };
+  }
+  if (durationMinutes % (60 * 24) === 0) {
+    return { value: String(durationMinutes / (60 * 24)), unit: "days" };
+  }
+  if (durationMinutes % 60 === 0) {
+    return { value: String(durationMinutes / 60), unit: "hours" };
+  }
+  return { value: String(durationMinutes), unit: "minutes" };
+};
 
 const getStatusDisplay = (
   status: string
@@ -828,9 +966,15 @@ const flattenLivePlayers = (servers: Server[]): LiveTargetPlayer[] => {
 
 type ModerationPageProps = {
   embedded?: boolean;
+  preset?: StaffModerationPreset | null;
+  presetToken?: string;
 };
 
-const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => {
+const ModerationPage: React.FC<ModerationPageProps> = ({
+  embedded = false,
+  preset = null,
+  presetToken,
+}) => {
   const { user } = useAuth();
   const gameSlug = useGameSlug();
   const permissions = user?.permissions;
@@ -853,6 +997,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
   const [durationUnit, setDurationUnit] = useState<DurationUnit>("hours");
   const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ModerationFeedback | null>(null);
+  const [commandToast, setCommandToast] = useState<CommandToast | null>(null);
   const [pendingBanId, setPendingBanId] = useState<string | null>(null);
   const [commandHistoryPage, setCommandHistoryPage] = useState(1);
 
@@ -957,6 +1102,73 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
   const isSubmittingCommand = createCommand.isPending;
   const isRevokingAnyBan = revokeBan.isPending;
 
+  useEffect(() => {
+    if (!commandToast || commandToast.tone === "pending") return undefined;
+    const timeout = window.setTimeout(() => setCommandToast(null), 2800);
+    return () => window.clearTimeout(timeout);
+  }, [commandToast]);
+
+  useEffect(() => {
+    if (selectedTargetUserId === null) {
+      setSelectedLivePlayer(null);
+      return;
+    }
+    const matchedPlayer =
+      livePlayerTargets.find(
+        (player) =>
+          player.userId === selectedTargetUserId &&
+          (!effectiveServerId || player.serverId === effectiveServerId)
+      ) ??
+      livePlayerTargets.find((player) => player.userId === selectedTargetUserId) ??
+      null;
+    setSelectedLivePlayer((current) => {
+      if (
+        current?.userId === matchedPlayer?.userId &&
+        current?.serverId === matchedPlayer?.serverId
+      ) {
+        return current;
+      }
+      return matchedPlayer;
+    });
+  }, [effectiveServerId, livePlayerTargets, selectedTargetUserId]);
+
+  useEffect(() => {
+    if (!preset || !presetToken) return;
+    const nextAction = preset.action ?? "server_announcement";
+    const nextDuration = getDurationFormState(preset.durationMinutes);
+    setAction(nextAction);
+    setSelectedServerId(preset.serverId ?? "");
+    setPlayerSearch(
+      preset.playerSearch?.trim() ||
+        preset.targetUsername?.trim() ||
+        ""
+    );
+    setUserIdInput(
+      typeof preset.userId === "number" && Number.isFinite(preset.userId)
+        ? String(preset.userId)
+        : ""
+    );
+    setSelectedDestinationUserId(
+      typeof preset.destinationUserId === "number" &&
+        Number.isFinite(preset.destinationUserId)
+        ? String(preset.destinationUserId)
+        : ""
+    );
+    setSelectedTeamName(
+      preset.teamName && TEAM_OPTIONS.includes(preset.teamName as (typeof TEAM_OPTIONS)[number])
+        ? preset.teamName
+        : TEAM_OPTIONS[0]
+    );
+    setMessage(preset.message?.trim() ?? "");
+    setReason(preset.reason?.trim() ?? "");
+    setDurationValue(nextDuration.value);
+    setDurationUnit(nextDuration.unit);
+    setFormError(null);
+    setFeedback(null);
+    setCommandToast(null);
+    setCommandHistoryPage(1);
+  }, [preset, presetToken]);
+
   const handleSelectLivePlayer = (player: LiveTargetPlayer) => {
     setSelectedLivePlayer(player);
     if (selectedDestinationUserId === String(player.userId)) {
@@ -966,6 +1178,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
     setUserIdInput(String(player.userId));
     setFormError(null);
     setFeedback(null);
+    setCommandToast(null);
     if (currentAction.requiresServer) {
       setSelectedServerId(player.serverId);
     }
@@ -983,6 +1196,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
     setDurationUnit("hours");
     setFormError(null);
     setFeedback(null);
+    setCommandToast(null);
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -990,7 +1204,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
     if (isSubmittingCommand) return;
 
     setFormError(null);
-    setFeedback(null);
+    setCommandToast(null);
 
     if (!maySubmitCommands) {
       setFormError("You do not have permission to submit moderation commands.");
@@ -1082,10 +1296,10 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
     }
 
     try {
-      setFeedback({
-        scope: "command",
-        tone: "info",
-        message: `${currentAction.submitLabel} in progress...`,
+      setCommandToast({
+        tone: "pending",
+        title: "Sending...",
+        detail: `Dispatching ${currentAction.label.toLowerCase()} to the live moderation queue.`,
       });
 
       const response = await createCommand.mutateAsync({
@@ -1110,12 +1324,12 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
         durationMinutes: durationMinutes ?? undefined,
       });
 
-      setFeedback({
-        scope: "command",
+      setCommandToast({
         tone: "success",
-        message:
+        title: "Successful",
+        detail:
           response.message ??
-          `${currentAction.label} queued successfully${response.commandId ? ` as ${response.commandId}` : ""}.`,
+          `${currentAction.label} was sent to the live moderation queue.`,
       });
 
       if (currentAction.requiresMessage) {
@@ -1129,11 +1343,13 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
         setDurationUnit("hours");
       }
     } catch (error) {
-      setFeedback({
-        scope: "command",
+      setCommandToast({
         tone: "error",
-        message:
-          error instanceof Error ? error.message : "Failed to queue moderation command.",
+        title: "Failed",
+        detail:
+          error instanceof Error
+            ? error.message
+            : "Failed to queue moderation command.",
       });
     }
   };
@@ -1493,7 +1709,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
               </div>
             </section>
 
-            <section className="panel">
+            <section className="panel moderation-command-panel">
               <div className="panel-header">
                 <div>
                   <p className="muted small">Control Surface</p>
@@ -1504,10 +1720,22 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
                 </div>
               </div>
 
-              {feedback?.scope === "command" && (
-                <p className={`moderation-feedback moderation-feedback--${feedback.tone}`}>
-                  {feedback.message}
-                </p>
+              {commandToast && (
+                <div className="moderation-toast-layer" aria-live="polite" aria-atomic="true">
+                  <div
+                    className={`moderation-toast-card moderation-toast-card--${commandToast.tone}`}
+                    role="status"
+                  >
+                    <span
+                      className={`moderation-toast-indicator moderation-toast-indicator--${commandToast.tone}`}
+                      aria-hidden="true"
+                    />
+                    <div className="moderation-toast-copy">
+                      <span className="moderation-toast-title">{commandToast.title}</span>
+                      <span className="moderation-toast-detail">{commandToast.detail}</span>
+                    </div>
+                  </div>
+                </div>
               )}
 
               <div className="moderation-grid">
@@ -1524,6 +1752,7 @@ const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => 
                           setAction(nextAction);
                           setFormError(null);
                           setFeedback(null);
+                          setCommandToast(null);
                           setCommandHistoryPage(1);
                           if (!nextConfig.requiresDestinationPlayer) {
                             setSelectedDestinationUserId("");

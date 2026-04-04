@@ -1,4 +1,5 @@
 import type { NotificationCategory } from "../DashboardPreferencesContext";
+import type { StaffModerationPreset } from "../staffNavigation";
 
 type EventSnapshot = {
   username?: string | null;
@@ -42,6 +43,11 @@ export type PlayerEventTextPart =
       kind: "cash";
       text: string;
       robloxUserId: number;
+    }
+  | {
+      kind: "moderation";
+      text: string;
+      preset: StaffModerationPreset;
     };
 
 export type PlayerEventDescription = {
@@ -215,6 +221,15 @@ const cashPart = (
       }
     : textPart(text);
 
+const moderationPart = (
+  text: string,
+  preset: StaffModerationPreset
+): PlayerEventTextPart => ({
+  kind: "moderation",
+  text,
+  preset,
+});
+
 const partsToText = (parts: PlayerEventTextPart[]) =>
   parts.map((part) => part.text).join("");
 
@@ -237,6 +252,43 @@ export const describePlayerEvent = (
   const previousTeam = describeTeam(previous);
   const currentTeam = describeTeam(current);
   const actor = playerPart(playerName, event.robloxUserId);
+  const moderationPayload = payload;
+  const moderationAction = toNullableString(moderationPayload?.moderationAction);
+  const moderationRole = toNullableString(moderationPayload?.moderationRole);
+  const moderationServerId = toNullableString(moderationPayload?.moderationServerId);
+  const moderationReason = toNullableString(moderationPayload?.moderationReason);
+  const moderationMessage = toNullableString(moderationPayload?.moderationMessage);
+  const moderationTeamName = toNullableString(moderationPayload?.moderationTeamName);
+  const moderationTargetUserId = toNullableNumber(moderationPayload?.moderationTargetUserId);
+  const moderationTargetName =
+    toNullableString(moderationPayload?.moderationTargetDisplayName) ??
+    toNullableString(moderationPayload?.moderationTargetUsername) ??
+    playerName;
+  const moderationDestinationUserId = toNullableNumber(
+    moderationPayload?.moderationDestinationUserId
+  );
+  const moderationDestinationName =
+    toNullableString(moderationPayload?.moderationDestinationDisplayName) ??
+    toNullableString(moderationPayload?.moderationDestinationUsername);
+  const moderationPreset: StaffModerationPreset = {
+    action:
+      moderationAction === null
+        ? undefined
+        : (moderationAction as StaffModerationPreset["action"]),
+    serverId: moderationServerId,
+    userId: moderationTargetUserId,
+    targetUsername:
+      toNullableString(moderationPayload?.moderationTargetUsername) ??
+      undefined,
+    destinationUserId: moderationDestinationUserId,
+    destinationUsername:
+      toNullableString(moderationPayload?.moderationDestinationUsername) ??
+      undefined,
+    teamName: moderationTeamName,
+    reason: moderationReason,
+    message: moderationMessage,
+    playerSearch: moderationTargetName,
+  };
 
   const finalizeDescription = (
     titleParts: PlayerEventTextPart[],
@@ -346,6 +398,128 @@ export const describePlayerEvent = (
             ]
           : [textPart("Cash snapshot updated.")]
       );
+    case "moderation_action": {
+      const targetPlayer = playerPart(
+        moderationTargetName,
+        moderationTargetUserId ?? event.robloxUserId
+      );
+      const destinationPlayer = playerPart(
+        moderationDestinationName ?? "their destination",
+        moderationDestinationUserId
+      );
+      const detailParts: PlayerEventTextPart[] = [];
+      if (moderationMessage) {
+        detailParts.push(textPart(`Message: ${moderationMessage}`));
+      } else if (moderationReason) {
+        detailParts.push(textPart(`Reason: ${moderationReason}`));
+      } else if (moderationTeamName) {
+        detailParts.push(textPart(`Team: ${moderationTeamName}`));
+      }
+
+      switch (moderationAction) {
+        case "respawn_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("respawned", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "teleport_player":
+          return finalizeDescription(
+            moderationRole === "destination"
+              ? [
+                  targetPlayer,
+                  textPart(" was "),
+                  moderationPart("teleported", moderationPreset),
+                  textPart(" to "),
+                  destinationPlayer,
+                  textPart("."),
+                ]
+              : [
+                  targetPlayer,
+                  textPart(" was "),
+                  moderationPart("teleported", moderationPreset),
+                  textPart(" to "),
+                  destinationPlayer,
+                  textPart("."),
+                ],
+            detailParts
+          );
+        case "set_team_player":
+          return finalizeDescription(
+            [
+              targetPlayer,
+              textPart(" got "),
+              moderationPart("moved", moderationPreset),
+              textPart(
+                moderationTeamName ? ` to ${moderationTeamName}.` : " to a new team."
+              ),
+            ],
+            detailParts
+          );
+        case "freeze_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("frozen", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "jail_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("jailed", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "unjail_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("released", moderationPreset), textPart(" from jail.")],
+            detailParts
+          );
+        case "kick_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("kicked", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "warn_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("warned", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "private_message_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got a "), moderationPart("private message", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "alert_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got an "), moderationPart("alert", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "temp_ban_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("temporarily banned", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "perm_ban_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("permanently banned", moderationPreset), textPart(".")],
+            detailParts
+          );
+        case "unban_player":
+          return finalizeDescription(
+            [targetPlayer, textPart(" got "), moderationPart("unbanned", moderationPreset), textPart(".")],
+            detailParts
+          );
+        default:
+          return finalizeDescription(
+            [
+              targetPlayer,
+              textPart(" had a moderation action: "),
+              moderationPart(
+                humanizeToken(moderationAction ?? "update").toLowerCase(),
+                moderationPreset
+              ),
+              textPart("."),
+            ],
+            detailParts
+          );
+      }
+    }
     default:
       return finalizeDescription(
         [

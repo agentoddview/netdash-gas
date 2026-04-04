@@ -17,7 +17,10 @@ import { Shield } from "lucide-react";
 import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { usePlayerEntitlements } from "./hooks/usePlayerEntitlements";
 import { useEntitlementsCatalog } from "./hooks/useEntitlementsCatalog";
-import { usePlayerSessionDetail } from "./hooks/usePlayerSessionDetail";
+import {
+  usePlayerSessionDetail,
+  type PlayerEvent,
+} from "./hooks/usePlayerSessionDetail";
 import { usePlayerSessions, type PlayerSession } from "./hooks/usePlayerSessions";
 import { useRouteRun } from "./hooks/useRouteRun";
 import { useRouteRuns } from "./hooks/useRouteRuns";
@@ -25,7 +28,7 @@ import {
   createDashboardPlayerState,
   createDashboardStopState,
 } from "./dashboardNavigation";
-import { useGame } from "./GameContext";
+import { useGame, useGameSlug } from "./GameContext";
 import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog";
 import { buildJoinUrl } from "./utils/joinUrl";
 import { groupRankLabel, nameColorForPlayer } from "./utils/nameColor";
@@ -34,11 +37,16 @@ import {
   PlayerLiveSessionPanel,
   SessionHistorySection,
 } from "./components/player/PlayerSessionPanels";
+import {
+  useModerationCommandHistory,
+  type ModerationCommandRecord,
+} from "./hooks/useModerationControl";
 import { getFallbackOrderedStopsForRoute } from "./map/routeStopOrdering";
 import {
   buildRouteProgressFromHistoricRun,
   buildRouteProgressFromLiveData,
 } from "./routeProgress/routeProgress";
+import { createStaffControlCenterState } from "./staffNavigation";
 import {
   Line,
   LineChart,
@@ -860,6 +868,30 @@ const playerDetailStyles = `
     font-weight: 700;
   }
 
+  .session-history-event-link {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    color: #bfdbfe;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .session-history-event-link:hover {
+    color: #dbeafe;
+  }
+
+  .session-history-event-link--moderation {
+    color: #86efac;
+  }
+
+  .session-history-event-link--moderation:hover {
+    color: #bbf7d0;
+  }
+
   .session-history-event-time {
     font-size: 11px;
     color: var(--muted);
@@ -951,6 +983,140 @@ const formatSignedCurrency = (value: number | null | undefined) => {
   return "$0";
 };
 
+const SUCCESSFUL_MODERATION_STATUSES = new Set([
+  "active",
+  "applied",
+  "completed",
+  "delivered",
+  "sent",
+  "succeeded",
+]);
+
+const toEpochSecondsFromIso = (value: string | null | undefined): number | null => {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return Math.floor(date.getTime() / 1000);
+};
+
+const normalizeModerationStatus = (value: string | null | undefined) =>
+  (value ?? "").trim().toLowerCase();
+
+type ModerationTimelineSession = {
+  id: number;
+  gameSlug: string;
+  serverId: string | null;
+  joinedAt: number | null;
+  leftAt: number | null;
+};
+
+const buildModerationTimelineEvents = (
+  session: ModerationTimelineSession | null,
+  playerId: number,
+  commands: ModerationCommandRecord[]
+): PlayerEvent[] => {
+  if (!session || !Number.isFinite(playerId)) return [];
+
+  const sessionStart = session.joinedAt ?? 0;
+  const sessionEnd = session.leftAt ?? Math.floor(Date.now() / 1000);
+  const sessionServerId = session.serverId;
+
+  return commands
+    .flatMap((command, index) => {
+      const commandTs = toEpochSecondsFromIso(command.createdAt);
+      if (!commandTs || commandTs < sessionStart || commandTs > sessionEnd) {
+        return [];
+      }
+      if (
+        sessionServerId &&
+        command.serverId &&
+        sessionServerId !== command.serverId
+      ) {
+        return [];
+      }
+      if (
+        !SUCCESSFUL_MODERATION_STATUSES.has(
+          normalizeModerationStatus(command.status)
+        )
+      ) {
+        return [];
+      }
+
+      const events = [];
+      if (command.targetUserId === playerId) {
+        events.push({
+          id: -1 * (commandTs * 1000 + index * 2 + 1),
+          gameSlug: session.gameSlug,
+          serverId: command.serverId,
+          robloxUserId: playerId,
+          playerId: null,
+          sessionId: session.id,
+          username: command.targetUsername,
+          displayName: command.targetDisplayName,
+          ts: commandTs,
+          type: "moderation_action",
+          category:
+            command.action === "set_team_player" ? "team" : "other",
+          value: null,
+          payload: {
+            moderationAction: command.action,
+            moderationRole: "target",
+            moderationServerId: command.serverId,
+            moderationReason: command.reason,
+            moderationMessage: command.message,
+            moderationTeamName: command.teamName,
+            moderationTargetUserId: command.targetUserId,
+            moderationTargetUsername: command.targetUsername,
+            moderationTargetDisplayName: command.targetDisplayName,
+            moderationDestinationUserId: command.destinationUserId,
+            moderationDestinationUsername: command.destinationUsername,
+            moderationDestinationDisplayName: command.payload?.destinationDisplayName,
+          },
+        });
+      }
+      if (
+        command.action === "teleport_player" &&
+        command.destinationUserId === playerId
+      ) {
+        events.push({
+          id: -1 * (commandTs * 1000 + index * 2 + 2),
+          gameSlug: session.gameSlug,
+          serverId: command.serverId,
+          robloxUserId: playerId,
+          playerId: null,
+          sessionId: session.id,
+          username: command.destinationUsername,
+          displayName:
+            (typeof command.payload?.destinationDisplayName === "string"
+              ? command.payload.destinationDisplayName
+              : null) ?? command.destinationUsername,
+          ts: commandTs,
+          type: "moderation_action",
+          category: "other",
+          value: null,
+          payload: {
+            moderationAction: command.action,
+            moderationRole: "destination",
+            moderationServerId: command.serverId,
+            moderationReason: command.reason,
+            moderationMessage: command.message,
+            moderationTargetUserId: command.targetUserId,
+            moderationTargetUsername: command.targetUsername,
+            moderationTargetDisplayName: command.targetDisplayName,
+            moderationDestinationUserId: command.destinationUserId,
+            moderationDestinationUsername: command.destinationUsername,
+            moderationDestinationDisplayName:
+              (typeof command.payload?.destinationDisplayName === "string"
+                ? command.payload.destinationDisplayName
+                : null) ?? command.destinationUsername,
+          },
+        });
+      }
+      return events;
+    })
+    .sort((a, b) => a.ts - b.ts || a.id - b.id);
+};
+
 const humanizeKey = (value: string) => {
   if (!value) return "-";
   const cleaned = value.replace(/^wrap:/i, "").replace(/^bus:/i, "");
@@ -982,6 +1148,7 @@ const formatBusTitle = (key: string) => {
 const PlayerDetailPage: React.FC = () => {
   const { robloxUserId } = useParams<{ robloxUserId: string }>();
   const playerId = Number(robloxUserId);
+  const gameSlug = useGameSlug();
   const location = useLocation();
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
@@ -998,6 +1165,10 @@ const PlayerDetailPage: React.FC = () => {
   const modHistoryQuery = useModerationHistory(
     showModHistory && robloxUserId ? robloxUserId : null
   );
+  const moderationCommandsQuery = useModerationCommandHistory(gameSlug, {
+    enabled: Boolean(isSupervisorPlus && Number.isFinite(playerId)),
+    limit: 250,
+  });
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [showAllEntitlements, setShowAllEntitlements] = useState(false);
   const [cashPage, setCashPage] = useState(1);
@@ -1254,6 +1425,45 @@ const PlayerDetailPage: React.FC = () => {
       loadedSessions.find((session) => session.id === selectedSessionId) ??
       null,
     [loadedSessions, selectedSessionId, sessionDetailQuery.data?.session]
+  );
+  const selectedSessionModerationEvents = useMemo(
+    () =>
+      buildModerationTimelineEvents(
+        selectedSession,
+        playerId,
+        moderationCommandsQuery.data ?? []
+      ),
+    [moderationCommandsQuery.data, playerId, selectedSession]
+  );
+  const mergedSessionEvents = useMemo(
+    () =>
+      [...(sessionDetailQuery.data?.events ?? []), ...selectedSessionModerationEvents].sort(
+        (a, b) => a.ts - b.ts || a.id - b.id
+      ),
+    [selectedSessionModerationEvents, sessionDetailQuery.data?.events]
+  );
+  const currentSessionModerationCount = useMemo(
+    () =>
+      buildModerationTimelineEvents(
+        data?.currentSession
+          ? {
+              id: data.currentSession.id,
+              gameSlug,
+              serverId: data.currentSession.serverId ?? data.currentServer?.id ?? null,
+              joinedAt: data.currentSession.joinedAt ?? null,
+              leftAt: null,
+            }
+          : null,
+        playerId,
+        moderationCommandsQuery.data ?? []
+      ).length,
+    [
+      data?.currentServer?.id,
+      data?.currentSession,
+      gameSlug,
+      moderationCommandsQuery.data,
+      playerId,
+    ]
   );
 
   const activeRouteRunDetail = useMemo(
@@ -1606,7 +1816,9 @@ const PlayerDetailPage: React.FC = () => {
             serverName={data.currentServer?.name || data.currentServer?.id || "-"}
             sessionJoinedAt={sessionJoinedAt}
             sessionDurationSeconds={sessionDurationSeconds}
-            sessionEventCount={data.currentSession?.eventCount ?? 0}
+            sessionEventCount={
+              (data.currentSession?.eventCount ?? 0) + currentSessionModerationCount
+            }
             sessionRouteCount={data.currentSession?.routeCount ?? 0}
             isBusOperator={isBusOperator}
             isViewingHistoricRun={isViewingHistoricRun}
@@ -1662,7 +1874,7 @@ const PlayerDetailPage: React.FC = () => {
         sessions={loadedSessions}
         selectedSessionId={selectedSessionId}
         selectedSession={selectedSession}
-        sessionEvents={sessionDetailQuery.data?.events ?? []}
+        sessionEvents={mergedSessionEvents}
         sessionRouteRuns={sessionDetailQuery.data?.routeRuns ?? []}
         sessionsLoading={playerSessionsQuery.isLoading}
         sessionsError={playerSessionsQuery.error?.message ?? null}
@@ -1679,6 +1891,12 @@ const PlayerDetailPage: React.FC = () => {
           if (nextSessionCursor) setSessionCursor(nextSessionCursor);
         }}
         onSelectSession={(sessionId) => setSelectedSessionId(sessionId)}
+        onSelectPlayerEventPlayer={(robloxUserId) => navigate(`/players/${robloxUserId}`)}
+        onOpenModerationAction={(preset) =>
+          navigate("/staff", {
+            state: createStaffControlCenterState(preset),
+          })
+        }
       />
 
       <section

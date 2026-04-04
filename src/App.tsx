@@ -19,8 +19,8 @@ import PlayerDetailPage from "./PlayerDetailPage";
 import StatisticsPage from "./StatisticsPage";
 import StaffPage from "./StaffPage";
 import MapOnlyPage from "./MapOnlyPage";
-import ModerationPage from "./ModerationPage";
 import { DashboardPreferencesProvider } from "./DashboardPreferencesContext";
+import { createStaffControlCenterState } from "./staffNavigation";
 
 const queryClient = new QueryClient();
 
@@ -44,7 +44,16 @@ export default function App() {
                 <Route path="/players/:robloxUserId" element={<PlayerDetailPage />} />
                 <Route path="/statistics" element={<StatisticsPage />} />
                 <Route path="/staff" element={<StaffPage />} />
-                <Route path="/moderation" element={<ModerationPage />} />
+                <Route
+                  path="/moderation"
+                  element={
+                    <Navigate
+                      to="/staff"
+                      replace
+                      state={createStaffControlCenterState()}
+                    />
+                  }
+                />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/admin/users" element={<AdminUsersPage />} />
                 <Route path="/map" element={<MapOnlyPage />} />
