@@ -9,10 +9,15 @@ export type ModerationActionType =
   | "global_announcement"
   | "kick_player"
   | "warn_player"
+  | "private_message_player"
   | "respawn_player"
+  | "freeze_player"
+  | "alert_player"
   | "teleport_player"
   | "set_team_player"
   | "jail_player"
+  | "unjail_player"
+  | "shutdown_server"
   | "temp_ban_player"
   | "perm_ban_player"
   | "unban_player";
@@ -23,10 +28,15 @@ export type ModerationBackendAction =
   | "global_announce"
   | "kick"
   | "warn"
+  | "private_message"
   | "respawn"
+  | "freeze"
+  | "alert"
   | "teleport"
   | "team"
   | "jail"
+  | "unjail"
+  | "shutdown"
   | "temp_ban"
   | "perm_ban"
   | "unban";
@@ -39,10 +49,15 @@ export const MODERATION_ACTION_TO_BACKEND_ACTION: Record<
   global_announcement: "global_announce",
   kick_player: "kick",
   warn_player: "warn",
+  private_message_player: "private_message",
   respawn_player: "respawn",
+  freeze_player: "freeze",
+  alert_player: "alert",
   teleport_player: "teleport",
   set_team_player: "team",
   jail_player: "jail",
+  unjail_player: "unjail",
+  shutdown_server: "shutdown",
   temp_ban_player: "temp_ban",
   perm_ban_player: "perm_ban",
   unban_player: "unban",
@@ -56,10 +71,15 @@ const BACKEND_ACTION_TO_FRONTEND_ACTION: Record<
   global_announce: "global_announcement",
   kick: "kick_player",
   warn: "warn_player",
+  private_message: "private_message_player",
   respawn: "respawn_player",
+  freeze: "freeze_player",
+  alert: "alert_player",
   teleport: "teleport_player",
   team: "set_team_player",
   jail: "jail_player",
+  unjail: "unjail_player",
+  shutdown: "shutdown_server",
   temp_ban: "temp_ban_player",
   perm_ban: "perm_ban_player",
   unban: "unban_player",

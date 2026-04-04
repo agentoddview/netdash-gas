@@ -39,6 +39,10 @@ type ActionConfig = {
   confirmTone?: "kick" | "perm_ban" | "unban";
   submitLabel: string;
   targetHelp: string;
+  messageLabel?: string;
+  messagePlaceholder?: string;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
 };
 
 type DurationUnit = "minutes" | "hours" | "days";
@@ -82,6 +86,8 @@ const ACTIONS: ActionConfig[] = [
     requiresDuration: false,
     submitLabel: "Queue Server Banner",
     targetHelp: "Choose a live server. Enter banner text, or use 'off' to clear the banner.",
+    messageLabel: "Banner Message",
+    messagePlaceholder: "Banner text, or 'off' to clear the banner",
   },
   {
     value: "global_announcement",
@@ -98,6 +104,8 @@ const ACTIONS: ActionConfig[] = [
     requiresDuration: false,
     submitLabel: "Queue Global Banner",
     targetHelp: "Targets all currently live servers. Enter banner text, or use 'off' to clear the banner.",
+    messageLabel: "Banner Message",
+    messagePlaceholder: "Banner text, or 'off' to clear the banner",
   },
   {
     value: "kick_player",
@@ -133,6 +141,24 @@ const ACTIONS: ActionConfig[] = [
     targetHelp: "Warnings target a live player on the selected server and record the reason in history.",
   },
   {
+    value: "private_message_player",
+    label: "Private Message",
+    description: "Send a direct Adonis private message to a live player on one server.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: true,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Private Message",
+    targetHelp: "Private messages target a live player on the selected server.",
+    messageLabel: "Private Message",
+    messagePlaceholder: "Message to send privately",
+  },
+  {
     value: "respawn_player",
     label: "Respawn Player",
     description: "Force a player to respawn on a selected live server.",
@@ -147,6 +173,40 @@ const ACTIONS: ActionConfig[] = [
     requiresDuration: false,
     submitLabel: "Queue Respawn",
     targetHelp: "Respawn targets must be selected from the live player list on the chosen server.",
+  },
+  {
+    value: "freeze_player",
+    label: "Freeze Player",
+    description: "Freeze a live player on a selected server using Adonis.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Freeze",
+    targetHelp: "Freeze targets must be selected from the live player list on the chosen server.",
+  },
+  {
+    value: "alert_player",
+    label: "Alert Player",
+    description: "Open an Adonis alert prompt for a live player on one server.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: true,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Alert",
+    targetHelp: "Alerts target a live player on the selected server and require a message.",
+    messageLabel: "Alert Message",
+    messagePlaceholder: "Alert text to show to the player",
   },
   {
     value: "teleport_player",
@@ -195,6 +255,40 @@ const ACTIONS: ActionConfig[] = [
     requiresDuration: false,
     submitLabel: "Queue Jail",
     targetHelp: "Jail targets must be selected from the live player list on the chosen server.",
+  },
+  {
+    value: "unjail_player",
+    label: "Unjail Player",
+    description: "Release a jailed player on a selected live server.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Unjail",
+    targetHelp: "Unjail targets must be selected from the live player list on the chosen server.",
+  },
+  {
+    value: "shutdown_server",
+    label: "Shutdown Server",
+    description: "Shut down one live server through Adonis.",
+    requiresServer: true,
+    requiresPlayer: false,
+    requiresLivePlayerSelection: false,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: true,
+    requiresDuration: false,
+    submitLabel: "Queue Shutdown",
+    targetHelp: "Choose a live server and provide the shutdown reason shown to players.",
+    reasonLabel: "Shutdown Reason",
+    reasonPlaceholder: "Reason shown when the server shuts down",
   },
   {
     value: "temp_ban_player",
@@ -259,7 +353,7 @@ const TERMINAL_STATUSES = new Set([
   "expired",
 ]);
 
-const moderationStyles = `
+export const moderationStyles = `
   .moderation-page {
     display: flex;
     flex-direction: column;
@@ -683,6 +777,18 @@ const getConfirmationMessage = (
   return null;
 };
 
+const getMessageFieldLabel = (config: ActionConfig): string =>
+  config.messageLabel || "Message";
+
+const getMessageFieldPlaceholder = (config: ActionConfig): string =>
+  config.messagePlaceholder || "Enter a message";
+
+const getReasonFieldLabel = (config: ActionConfig): string =>
+  config.reasonLabel || "Reason";
+
+const getReasonFieldPlaceholder = (config: ActionConfig): string =>
+  config.reasonPlaceholder || "Required moderation reason";
+
 const getDurationMinutes = (value: string, unit: DurationUnit): number | null => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
@@ -720,7 +826,11 @@ const flattenLivePlayers = (servers: Server[]): LiveTargetPlayer[] => {
   });
 };
 
-const ModerationPage: React.FC = () => {
+type ModerationPageProps = {
+  embedded?: boolean;
+};
+
+const ModerationPage: React.FC<ModerationPageProps> = ({ embedded = false }) => {
   const { user } = useAuth();
   const gameSlug = useGameSlug();
   const permissions = user?.permissions;
@@ -1346,22 +1456,13 @@ const ModerationPage: React.FC = () => {
     </section>
   ) : null;
 
-  return (
-    <AppShell
-      headerProps={{
-        activeTab: "moderation",
-        showLiveDot: true,
-        liveLabel: livePlayersQuery.loading ? "Syncing" : "Live",
-        title: "Moderation Control Center",
-      }}
-      styles={`${globalStyles}\n${moderationStyles}`}
-    >
-      <div className="moderation-page">
-        {!mayAccessModeration ? (
-          accessDeniedContent
-        ) : (
-          <>
-            <section className="stats">
+  const content = (
+    <div className="moderation-page">
+      {!mayAccessModeration ? (
+        accessDeniedContent
+      ) : (
+        <>
+          <section className="stats">
               <div className="stat-card">
                 <div className="stat-indicator" style={{ background: "var(--accent-blue)" }} />
                 <div>
@@ -1592,12 +1693,14 @@ const ModerationPage: React.FC = () => {
 
                   {currentAction.requiresMessage && (
                     <div className="moderation-field">
-                      <label htmlFor="moderation-message">Banner Message</label>
+                      <label htmlFor="moderation-message">
+                        {getMessageFieldLabel(currentAction)}
+                      </label>
                       <textarea
                         id="moderation-message"
                         value={message}
                         onChange={(event) => setMessage(event.target.value)}
-                        placeholder="Banner text, or 'off' to clear the banner"
+                        placeholder={getMessageFieldPlaceholder(currentAction)}
                         disabled={isSubmittingCommand}
                       />
                     </div>
@@ -1605,12 +1708,14 @@ const ModerationPage: React.FC = () => {
 
                   {currentAction.requiresReason && (
                     <div className="moderation-field">
-                      <label htmlFor="moderation-reason">Reason</label>
+                      <label htmlFor="moderation-reason">
+                        {getReasonFieldLabel(currentAction)}
+                      </label>
                       <textarea
                         id="moderation-reason"
                         value={reason}
                         onChange={(event) => setReason(event.target.value)}
-                        placeholder="Required moderation reason"
+                        placeholder={getReasonFieldPlaceholder(currentAction)}
                         disabled={isSubmittingCommand}
                       />
                     </div>
@@ -1727,11 +1832,28 @@ const ModerationPage: React.FC = () => {
               </div>
             </section>
 
-            {commandHistorySection}
-            {bansSection}
-          </>
-        )}
-      </div>
+          {commandHistorySection}
+          {bansSection}
+        </>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <AppShell
+      headerProps={{
+        activeTab: "moderation",
+        showLiveDot: true,
+        liveLabel: livePlayersQuery.loading ? "Syncing" : "Live",
+        title: "Moderation Control Center",
+      }}
+      styles={`${globalStyles}\n${moderationStyles}`}
+    >
+      {content}
     </AppShell>
   );
 };

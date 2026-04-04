@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { Shield } from "lucide-react";
 import AppShell from "./components/AppShell";
 import { globalStyles } from "./dashboard";
+import ModerationPage, { moderationStyles } from "./ModerationPage";
 import { useAuth } from "./AuthGate";
 import { useLivePlayers } from "./hooks/useLivePlayers";
 import {
@@ -34,6 +35,7 @@ import {
 type StaffTab =
   | "overview"
   | "leaderboard"
+  | "controlcenter"
   | "moderations"
   | "loa"
   | "shifts"
@@ -2534,6 +2536,7 @@ const StaffPage: React.FC = () => {
   const tabs: { key: StaffTab; label: string; visible: boolean }[] = [
     { key: "overview", label: "Overview", visible: true },
     { key: "leaderboard", label: "Leaderboard", visible: true },
+    { key: "controlcenter", label: "Control Center", visible: true },
     { key: "moderations", label: "Moderations", visible: true },
     { key: "loa", label: "LOA", visible: true },
     { key: "shifts", label: "Shifts", visible: true },
@@ -2544,7 +2547,7 @@ const StaffPage: React.FC = () => {
   return (
     <AppShell
       headerProps={{ activeTab: "staff" as never, title: "Staff Dashboard", showLiveDot: true, liveLabel: "Live" }}
-      styles={globalStyles + staffStyles}
+      styles={`${globalStyles}\n${staffStyles}\n${moderationStyles}`}
     >
       <div className="staff-page">
         <div
@@ -2589,6 +2592,7 @@ const StaffPage: React.FC = () => {
           />
         )}
         {activeTab === "leaderboard" && <LeaderboardTab />}
+        {activeTab === "controlcenter" && <ModerationPage embedded />}
         {activeTab === "moderations" && (
           <ModerationsTab canEdit={isSeniorSupervisor} toast={toast} navigate={navigate} />
         )}

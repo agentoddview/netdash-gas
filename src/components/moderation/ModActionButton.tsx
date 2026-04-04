@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Shield } from "lucide-react";
 import { useAuth } from "../../AuthGate";
 import type { Player } from "../../dashboard";
 import { ModActionModal } from "./ModActionModal";
@@ -17,26 +18,29 @@ export const ModActionButton: React.FC<ModActionButtonProps> = ({ player, server
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
 
-  const canModerate = !!user?.permissions?.canModerate;
-
-  if (!canModerate) return null;
+  if (!user?.permissions?.canModerate) return null;
 
   return (
     <>
       <button
         className="mod-btn"
-        onClick={(e) => {
-          e.stopPropagation();
+        onClick={(event) => {
+          event.stopPropagation();
           setOpen(true);
         }}
         title="Moderator tools"
         type="button"
       >
-        🛠
+        <Shield size={14} />
       </button>
-      {open && (
-        <ModActionModal isOpen={open} onClose={() => setOpen(false)} player={player} serverId={serverId} />
-      )}
+      {open ? (
+        <ModActionModal
+          isOpen={open}
+          onClose={() => setOpen(false)}
+          player={player}
+          serverId={serverId}
+        />
+      ) : null}
     </>
   );
 };
