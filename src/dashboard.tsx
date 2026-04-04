@@ -254,13 +254,6 @@ const DashboardPage: React.FC = () => {
     },
     [selectPlayer, selectedPlayerId, selectedServerId]
   );
-  const handleSelectPlayerFromRow = useCallback(
-    (playerId: number, serverId: string) => {
-      selectPlayer("list", playerId, serverId);
-      setPanelMode("player");
-    },
-    [selectPlayer]
-  );
   const handleSelectStopFromMap = useCallback(
     (stopName: string | null) => {
       selectStop(stopName);
@@ -787,7 +780,7 @@ const DashboardPage: React.FC = () => {
                               hideCurrentStop
                               onSelect={() => {
                                 handleSelectServer(server.serverId);
-                                handleSelectPlayerFromRow(player.userId, server.serverId);
+                                selectPlayer("list", player.userId, server.serverId);
                               }}
                             />
                           ))
