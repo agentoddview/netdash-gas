@@ -138,7 +138,7 @@ const MapShell: React.FC<MapShellProps> = ({
             </div>
 
             <div className="topRightStack">
-              <div className="topRightHud">
+              <div className="topRightHud topRightHud--primary">
                 {!isMobile && showServerSelect && serverSelect ? (
                   <div className="map-shell-server-select map-shell-card">
                     <span>Server</span>
@@ -159,6 +159,9 @@ const MapShell: React.FC<MapShellProps> = ({
                   <p className="muted small">Last Updated</p>
                   <p className="topRightStatValue">{topRightStats.lastUpdated}</p>
                 </div>
+              </div>
+
+              <div className="topRightHud topRightHud--secondary">
                 <div className="map-shell-card topRightChipRow">
                   {showLiveDot ? (
                     <div className="status-chip">

@@ -13,6 +13,7 @@ type PlayerRowProps = {
   serverId: string;
   selected?: boolean;
   onSelect?: () => void;
+  profileLinkDisabled?: boolean;
 };
 
 const PlayerRow: React.FC<PlayerRowProps> = ({
@@ -21,6 +22,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
   serverId,
   selected,
   onSelect,
+  profileLinkDisabled = false,
 }) => {
   const { color: highlightColor, icon: roleIcon } = getStaffHighlight(player.rank);
   const nameColor =
@@ -45,23 +47,49 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
       className={`player-row ${selected ? "player-row--selected" : ""}`}
       data-userid={player.userId}
       onClick={onSelect}
+      role={onSelect ? "button" : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      onKeyDown={
+        onSelect
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onSelect();
+              }
+            }
+          : undefined
+      }
     >
       <div className="player-main">
         <Avatar src={avatarUrl(player.userId)} alt={`${player.username} avatar`} className="avatar" />
         <div>
-          <Link
-            to={`/players/${player.userId}`}
-            className={`username-link ${selected ? "username-link--selected" : ""}`}
-            style={nameColor ? { color: nameColor } : undefined}
-            onClick={(event) => event.stopPropagation()}
-          >
-            {roleIcon && (
-              <span className="role-icon" aria-hidden="true">
-                {roleIcon}
-              </span>
-            )}
-            {player.username}
-          </Link>
+          {profileLinkDisabled ? (
+            <span
+              className={`username-link ${selected ? "username-link--selected" : ""}`}
+              style={nameColor ? { color: nameColor } : undefined}
+            >
+              {roleIcon && (
+                <span className="role-icon" aria-hidden="true">
+                  {roleIcon}
+                </span>
+              )}
+              {player.username}
+            </span>
+          ) : (
+            <Link
+              to={`/players/${player.userId}`}
+              className={`username-link ${selected ? "username-link--selected" : ""}`}
+              style={nameColor ? { color: nameColor } : undefined}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {roleIcon && (
+                <span className="role-icon" aria-hidden="true">
+                  {roleIcon}
+                </span>
+              )}
+              {player.username}
+            </Link>
+          )}
           <p className="muted small">{player.displayName}</p>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import "./dashboardLayout.css";
 import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap, { type StopOverlayContext } from "./LiveMap";
@@ -17,6 +17,7 @@ import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useGameSlug } from "./GameContext";
+import type { DashboardRouteState, DashboardSelection } from "./dashboardNavigation";
 
 type Summary = {
   onlineTotal: number;
@@ -74,9 +75,6 @@ export type GameState = {
 type SummaryResponse = Summary;
 type PlayersResponse = GameState;
 export type PlayerRow = Player & { serverId: string };
-type DashboardSelection =
-  | { kind: "player"; userId: number; serverId: string | null }
-  | { kind: "stop"; stopName: string };
 
 type ThumbnailItem = {
   targetId: number;
@@ -166,30 +164,28 @@ export const getStaffHighlight = (rank?: string | null): { color?: string; icon?
 
 const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const { user, logout, unlinkDiscord, unlinkRoblox } = useAuth();
   const gameSlug = useGameSlug();
+  const routeState = (location.state as DashboardRouteState | null) ?? null;
+  const initialSelection = routeState?.dashboardSelection ?? null;
+  const initialServerId =
+    routeState?.dashboardServerId ?? initialSelection?.serverId ?? null;
+  const initialPanelMode: PanelMode =
+    routeState?.dashboardPanelMode ??
+    (initialSelection?.kind === "stop"
+      ? "stops"
+      : initialSelection?.kind === "player"
+        ? "player"
+        : "servers");
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [playersState, setPlayersState] = useState<PlayersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [avatarMap, setAvatarMap] = useState<Record<number, string>>({});
-  const [selectedServerId, setSelectedServerId] = useState<string | null>(
-    searchParams.get("server")
-  );
-  const initPlayerParam = searchParams.get("player");
-  const initPlayerId = initPlayerParam ? Number(initPlayerParam) : null;
-  const initStopParam = searchParams.get("stop");
-  const [panelMode, setPanelMode] = useState<PanelMode>(
-    initStopParam ? "stops" : Number.isFinite(initPlayerId) ? "player" : "servers"
-  );
-  const [selected, setSelected] = useState<DashboardSelection | null>(
-    initStopParam
-      ? { kind: "stop", stopName: initStopParam }
-      : Number.isFinite(initPlayerId) && initPlayerId !== null
-        ? { kind: "player", userId: initPlayerId, serverId: searchParams.get("server") }
-        : null
-  );
+  const [selectedServerId, setSelectedServerId] = useState<string | null>(initialServerId);
+  const [panelMode, setPanelMode] = useState<PanelMode>(initialPanelMode);
+  const [selected, setSelected] = useState<DashboardSelection | null>(initialSelection);
   const [activeRouteRunId, setActiveRouteRunId] = useState<string | null>(null);
   const [selectedRouteRunId, setSelectedRouteRunId] = useState<string | null>(null);
   const [centerOnPlayerNonce, setCenterOnPlayerNonce] = useState(0);
@@ -198,18 +194,7 @@ const DashboardPage: React.FC = () => {
   const [modServerId, setModServerId] = useState<string | null>(null);
   const [modServerName, setModServerName] = useState<string>("");
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
-  const urlParamsConsumedRef = useRef(false);
-  useEffect(() => {
-    if (urlParamsConsumedRef.current) return;
-    urlParamsConsumedRef.current = true;
-    if (searchParams.has("server") || searchParams.has("player") || searchParams.has("stop")) {
-      const next = new URLSearchParams(searchParams);
-      next.delete("server");
-      next.delete("player");
-      next.delete("stop");
-      setSearchParams(next, { replace: true });
-    }
-  }, [searchParams, setSearchParams]);
+  const consumedDashboardStateKeyRef = useRef<string | null>(null);
   const selectedPlayerId = selected?.kind === "player" ? selected.userId : null;
   const selectedStopName = selected?.kind === "stop" ? selected.stopName : null;
   const selectPlayer = useCallback(
@@ -224,19 +209,26 @@ const DashboardPage: React.FC = () => {
     []
   );
   const selectStop = useCallback(
-    (stopName: string | null, options?: { centerMap?: boolean }) => {
+    (
+      stopName: string | null,
+      options?: { centerMap?: boolean; serverId?: string | null }
+    ) => {
       setSelectionSource("stop");
       const trimmed = typeof stopName === "string" ? stopName.trim() : "";
       if (trimmed.length === 0) {
         setSelected(null);
         return;
       }
-      setSelected({ kind: "stop", stopName: trimmed });
+      const nextServerId = options?.serverId?.trim() || selectedServerId || null;
+      if (nextServerId && nextServerId !== selectedServerId) {
+        setSelectedServerId(nextServerId);
+      }
+      setSelected({ kind: "stop", stopName: trimmed, serverId: nextServerId });
       if (options?.centerMap) {
         setCenterOnStopNonce((current) => current + 1);
       }
     },
-    []
+    [selectedServerId]
   );
   const handleSelectPlayerFromMap = useCallback(
     (valueOrUpdater: number | null | ((prev: number | null) => number | null)) => {
@@ -250,9 +242,11 @@ const DashboardPage: React.FC = () => {
     [selectPlayer, selectedPlayerId, selectedServerId]
   );
   const handleSelectPlayerFromRow = useCallback(
-    (playerId: number, serverId: string) =>
-      selectPlayer("list", selectedPlayerId === playerId ? null : playerId, serverId),
-    [selectPlayer, selectedPlayerId]
+    (playerId: number, serverId: string) => {
+      selectPlayer("list", playerId, serverId);
+      setPanelMode("player");
+    },
+    [selectPlayer]
   );
   const handleSelectStopFromMap = useCallback(
     (stopName: string | null) => {
@@ -263,6 +257,44 @@ const DashboardPage: React.FC = () => {
     },
     [selectStop]
   );
+
+  useEffect(() => {
+    if (consumedDashboardStateKeyRef.current === location.key) return;
+    consumedDashboardStateKeyRef.current = location.key;
+    if (!routeState) return;
+
+    const nextSelection = routeState.dashboardSelection ?? null;
+    const nextServerId = routeState.dashboardServerId ?? nextSelection?.serverId ?? null;
+
+    if (nextServerId) {
+      setSelectedServerId(nextServerId);
+    }
+
+    setSelected(nextSelection);
+    setPanelMode(
+      routeState.dashboardPanelMode ??
+        (nextSelection?.kind === "stop"
+          ? "stops"
+          : nextSelection?.kind === "player"
+            ? "player"
+            : "servers")
+    );
+    setSelectionSource(
+      nextSelection?.kind === "stop"
+        ? "stop"
+        : nextSelection?.kind === "player"
+          ? "list"
+          : null
+    );
+
+    if (nextSelection?.kind === "player" && routeState.dashboardCenterOnPlayer) {
+      setCenterOnPlayerNonce((current) => current + 1);
+    }
+
+    if (nextSelection?.kind === "stop" && routeState.dashboardCenterOnStop) {
+      setCenterOnStopNonce((current) => current + 1);
+    }
+  }, [location.key, routeState]);
 
   if (!user) {
     return (
@@ -322,7 +354,12 @@ const DashboardPage: React.FC = () => {
         if (cancelled) return;
         setSummary(summaryData);
         setPlayersState(playersData);
-        setSelectedServerId((prev) => prev ?? playersData?.servers?.[0]?.serverId ?? null);
+        setSelectedServerId((prev) => {
+          if (prev && playersData?.servers?.some((server) => server.serverId === prev)) {
+            return prev;
+          }
+          return playersData?.servers?.[0]?.serverId ?? null;
+        });
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : "Unknown error";
@@ -612,6 +649,26 @@ const DashboardPage: React.FC = () => {
           <LiveNotificationsPanel
             serverId={currentServerId}
             serverLabel={shortenServerId(currentServerId)}
+            onSelectPlayer={(userId, serverId) => {
+              const nextServerId = serverId?.trim() || currentServerId || null;
+              if (nextServerId && nextServerId !== currentServerId) {
+                setSelectedServerId(nextServerId);
+              }
+              selectPlayer("list", userId, nextServerId);
+              setPanelMode("player");
+            }}
+            onSelectStop={(stopName, serverId) => {
+              selectStop(stopName, {
+                centerMap: true,
+                serverId: serverId?.trim() || currentServerId || null,
+              });
+              setPanelMode("stops");
+            }}
+            onOpenCash={(userId) =>
+              navigate(`/players/${userId}#cash-log`, {
+                state: { scrollTarget: "cash-log" },
+              })
+            }
           />
         ) : null
       }
@@ -684,6 +741,7 @@ const DashboardPage: React.FC = () => {
                               avatarUrl={avatarUrl}
                               serverId={server.serverId}
                               selected={selectedPlayerId === player.userId}
+                              profileLinkDisabled
                               onSelect={() => {
                                 handleSelectServer(server.serverId);
                                 handleSelectPlayerFromRow(player.userId, server.serverId);
@@ -716,7 +774,10 @@ const DashboardPage: React.FC = () => {
             <RouteTimelineMenu
               player={selectedPlayerContext?.player ?? null}
               onSelectStop={(stopName) => {
-                selectStop(stopName);
+                selectStop(stopName, {
+                  centerMap: true,
+                  serverId: selectedPlayerContext?.serverId ?? currentServerId ?? null,
+                });
                 setPanelMode("stops");
               }}
             />

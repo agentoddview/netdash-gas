@@ -297,9 +297,16 @@
   pointer-events: auto;
   display: flex;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 10px;
+}
+
+.topRightHud--primary {
+  flex-wrap: nowrap;
+}
+
+.topRightHud--secondary {
+  align-items: center;
 }
 
 .topRightStatCard {
@@ -330,6 +337,7 @@
   padding: 6px 8px;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -558,6 +566,10 @@
     min-width: 104px;
   }
 
+  .topRightHud--primary {
+    flex-wrap: wrap;
+  }
+
   .topRightChipRow .account-name {
     display: none;
   }
@@ -570,6 +582,11 @@
 
   .topRightHud {
     justify-content: flex-start;
+  }
+
+  .topRightHud--primary,
+  .topRightHud--secondary {
+    width: 100%;
   }
 
   .drawerHost {
@@ -601,6 +618,7 @@
 
   .topRightHud {
     justify-content: flex-start;
+    flex-wrap: wrap;
   }
 
   .topRightStack {

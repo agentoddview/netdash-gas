@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 import { useDashboardPreferences } from "../DashboardPreferencesContext";
 import { useServerPlayerEvents } from "../hooks/useServerPlayerEvents";
 import type { PlayerEvent } from "../hooks/usePlayerSessionDetail";
@@ -15,6 +14,9 @@ import "./LiveNotificationsPanel.css";
 type LiveNotificationsPanelProps = {
   serverId: string | null;
   serverLabel?: string | null;
+  onSelectPlayer: (robloxUserId: number, serverId: string | null) => void;
+  onSelectStop: (stopName: string, serverId: string | null) => void;
+  onOpenCash: (robloxUserId: number) => void;
 };
 
 const formatEventTime = (value: number) => {
@@ -39,24 +41,31 @@ const shortenServerId = (value: string | null | undefined) => {
 const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
   serverId,
   serverLabel,
+  onSelectPlayer,
+  onSelectStop,
+  onOpenCash,
 }) => {
-  const navigate = useNavigate();
-  const { notificationsVisible, notificationCategories } =
-    useDashboardPreferences();
+  const {
+    notificationsVisible,
+    notificationsCollapsed,
+    notificationCategories,
+    setNotificationsCollapsed,
+  } = useDashboardPreferences();
   const { events, error } = useServerPlayerEvents(
     serverId,
     notificationsVisible && Boolean(serverId),
-    3000
+    1200
   );
-  const [collapsed, setCollapsed] = useState(false);
   const [stack, setStack] = useState<typeof events>([]);
   const seededServerIdRef = useRef<string | null>(null);
   const lastSeenIdRef = useRef(0);
+  const queuedEventsRef = useRef<PlayerEvent[]>([]);
 
   useEffect(() => {
     setStack([]);
     seededServerIdRef.current = null;
     lastSeenIdRef.current = 0;
+    queuedEventsRef.current = [];
   }, [serverId]);
 
   useEffect(() => {
@@ -66,6 +75,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
       seededServerIdRef.current = serverId;
       lastSeenIdRef.current = newestId;
       setStack([]);
+      queuedEventsRef.current = [];
       return;
     }
 
@@ -75,14 +85,25 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
     if (nextEvents.length === 0) return;
     lastSeenIdRef.current =
       nextEvents[nextEvents.length - 1]?.id ?? lastSeenIdRef.current;
-    setStack((current) => {
-      const knownIds = new Set(current.map((event) => event.id));
-      return [
-        ...current,
-        ...nextEvents.filter((event) => !knownIds.has(event.id)),
-      ].slice(-25);
-    });
+    const queuedIds = new Set(queuedEventsRef.current.map((event) => event.id));
+    queuedEventsRef.current = [
+      ...queuedEventsRef.current,
+      ...nextEvents.filter((event) => !queuedIds.has(event.id)),
+    ];
   }, [events, notificationsVisible, serverId]);
+
+  useEffect(() => {
+    if (!serverId || !notificationsVisible) return undefined;
+    const interval = window.setInterval(() => {
+      const nextEvent = queuedEventsRef.current.shift();
+      if (!nextEvent) return;
+      setStack((current) => {
+        if (current.some((event) => event.id === nextEvent.id)) return current;
+        return [...current, nextEvent].slice(-25);
+      });
+    }, 220);
+    return () => window.clearInterval(interval);
+  }, [notificationsVisible, serverId]);
 
   const filteredStack = useMemo(
     () =>
@@ -96,15 +117,6 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
   const resolvedServerLabel =
     (typeof serverLabel === "string" && serverLabel.trim()) ||
     shortenServerId(serverId);
-
-  const navigateToStop = (stopName: string) => {
-    if (!serverId) return;
-    const params = new URLSearchParams({
-      server: serverId,
-      stop: stopName,
-    });
-    navigate(`/?${params.toString()}`);
-  };
 
   const renderEventParts = (
     parts: PlayerEventTextPart[],
@@ -120,7 +132,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
               key={key}
               type="button"
               className="live-notifications-panel__link"
-              onClick={() => navigate(`/players/${part.robloxUserId}`)}
+              onClick={() => onSelectPlayer(part.robloxUserId, event.serverId)}
             >
               {part.text}
             </button>
@@ -131,7 +143,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
               key={key}
               type="button"
               className="live-notifications-panel__link live-notifications-panel__link--stop"
-              onClick={() => navigateToStop(part.stopName)}
+              onClick={() => onSelectStop(part.stopName, event.serverId)}
             >
               {part.text}
             </button>
@@ -142,7 +154,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
               key={key}
               type="button"
               className="live-notifications-panel__link live-notifications-panel__link--cash"
-              onClick={() => navigate(`/players/${part.robloxUserId}#cash-log`)}
+              onClick={() => onOpenCash(part.robloxUserId)}
             >
               {part.text}
             </button>
@@ -157,7 +169,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
   return (
     <div
       className={`live-notifications-panel${
-        collapsed ? " live-notifications-panel--collapsed" : ""
+        notificationsCollapsed ? " live-notifications-panel--collapsed" : ""
       }`}
     >
       <div className="live-notifications-panel__chrome">
@@ -176,10 +188,10 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
         <button
           type="button"
           className="live-notifications-panel__toggle"
-          onClick={() => setCollapsed((current) => !current)}
+          onClick={() => setNotificationsCollapsed(!notificationsCollapsed)}
         >
-          {collapsed ? <Bell size={14} /> : <BellOff size={14} />}
-          {collapsed
+          {notificationsCollapsed ? <Bell size={14} /> : <BellOff size={14} />}
+          {notificationsCollapsed
             ? `Show Events${
                 filteredStack.length > 0 ? ` (${filteredStack.length})` : ""
               }`
@@ -187,8 +199,10 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
         </button>
       </div>
 
-      {!collapsed ? (
-        <>
+      <div
+        className="live-notifications-panel__content"
+        aria-hidden={notificationsCollapsed}
+      >
           {error ? (
             <p className="live-notifications-panel__empty">
               Unable to load live events.
@@ -243,8 +257,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
                 })}
             </div>
           ) : null}
-        </>
-      ) : null}
+      </div>
     </div>
   );
 };

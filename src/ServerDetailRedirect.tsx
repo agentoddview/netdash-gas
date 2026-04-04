@@ -1,9 +1,15 @@
 import { Navigate, useParams } from "react-router-dom";
+import { createDashboardServerState } from "./dashboardNavigation";
 
 const ServerDetailRedirect: React.FC = () => {
   const { serverId } = useParams<{ serverId: string }>();
-  const target = serverId ? `/?server=${encodeURIComponent(serverId)}` : "/";
-  return <Navigate to={target} replace />;
+  return (
+    <Navigate
+      to="/"
+      replace
+      state={createDashboardServerState(serverId ?? null)}
+    />
+  );
 };
 
 export default ServerDetailRedirect;

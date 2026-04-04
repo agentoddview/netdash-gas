@@ -24,6 +24,12 @@
 .settings-overlay__backdrop {
   position: absolute;
   inset: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: default;
 }
 
 .settings-overlay__panel {

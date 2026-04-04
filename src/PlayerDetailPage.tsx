@@ -21,6 +21,10 @@ import { usePlayerSessionDetail } from "./hooks/usePlayerSessionDetail";
 import { usePlayerSessions, type PlayerSession } from "./hooks/usePlayerSessions";
 import { useRouteRun } from "./hooks/useRouteRun";
 import { useRouteRuns } from "./hooks/useRouteRuns";
+import {
+  createDashboardPlayerState,
+  createDashboardStopState,
+} from "./dashboardNavigation";
 import { useGame } from "./GameContext";
 import { entitlementsCatalog, type CatalogBus } from "./data/entitlementsCatalog";
 import { buildJoinUrl } from "./utils/joinUrl";
@@ -947,14 +951,18 @@ const PlayerDetailPage: React.FC = () => {
 
   useEffect(() => {
     const hash = location.hash.replace(/^#/, "").trim();
-    if (!hash || !Number.isFinite(playerId)) return;
+    const stateTarget =
+      ((location.state as { scrollTarget?: string } | null)?.scrollTarget ?? "")
+        .trim();
+    const targetId = hash || stateTarget;
+    if (!targetId || !Number.isFinite(playerId)) return;
     const frame = window.requestAnimationFrame(() => {
-      const el = document.getElementById(hash);
+      const el = document.getElementById(targetId);
       if (!el) return;
       el.scrollIntoView({ block: "start", behavior: "smooth" });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [location.hash, playerId]);
+  }, [location.hash, location.state, playerId]);
   const runContextKey =
     selectedServerId && Number.isFinite(playerId) ? `${selectedServerId}:${playerId}` : null;
 
@@ -1352,10 +1360,13 @@ const PlayerDetailPage: React.FC = () => {
                   <button
                     className="view-map"
                     onClick={() => {
-                      const params = new URLSearchParams();
-                      params.set("server", data.currentServer!.id);
-                      params.set("player", String(data.robloxUserId));
-                      navigate(`/?${params.toString()}`);
+                      navigate("/", {
+                        state: createDashboardPlayerState(
+                          data.robloxUserId,
+                          data.currentServer!.id,
+                          { centerOnPlayer: true }
+                        ),
+                      });
                     }}
                   >
                     View server
@@ -1551,10 +1562,11 @@ const PlayerDetailPage: React.FC = () => {
               setSelectedRouteRunId(currentRunSelection.selectedRouteRunId);
             }}
             onStopClick={(stopName) => {
-              const params = new URLSearchParams();
-              if (serverId) params.set("server", serverId);
-              params.set("stop", stopName);
-              navigate(`/?${params.toString()}`);
+              navigate("/", {
+                state: createDashboardStopState(stopName, serverId || null, {
+                  centerOnStop: true,
+                }),
+              });
             }}
           />
         );

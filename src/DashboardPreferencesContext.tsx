@@ -21,6 +21,7 @@ export type DashboardPreferencesState = {
   compactPlayers: boolean;
   compactServers: boolean;
   notificationsVisible: boolean;
+  notificationsCollapsed: boolean;
   notificationCategories: Record<NotificationCategory, boolean>;
 };
 
@@ -28,6 +29,7 @@ type DashboardPreferencesContextValue = DashboardPreferencesState & {
   setCompactPlayers: (value: boolean) => void;
   setCompactServers: (value: boolean) => void;
   setNotificationsVisible: (value: boolean) => void;
+  setNotificationsCollapsed: (value: boolean) => void;
   setNotificationCategoryEnabled: (
     category: NotificationCategory,
     value: boolean
@@ -40,6 +42,7 @@ const defaultState: DashboardPreferencesState = {
   compactPlayers: false,
   compactServers: false,
   notificationsVisible: true,
+  notificationsCollapsed: false,
   notificationCategories: {
     joins: true,
     leaves: true,
@@ -91,6 +94,10 @@ const readStoredState = (): DashboardPreferencesState => {
         typeof parsed.notificationsVisible === "boolean"
           ? parsed.notificationsVisible
           : defaultState.notificationsVisible,
+      notificationsCollapsed:
+        typeof parsed.notificationsCollapsed === "boolean"
+          ? parsed.notificationsCollapsed
+          : defaultState.notificationsCollapsed,
       notificationCategories: isCategoryEnabledRecord(
         parsed.notificationCategories
       )
@@ -118,6 +125,16 @@ export const DashboardPreferencesProvider: React.FC<PropsWithChildren> = ({
     }
   }, [state]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== DASHBOARD_PREFERENCES_KEY) return;
+      setState(readStoredState());
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
   const value = useMemo<DashboardPreferencesContextValue>(
     () => ({
       ...state,
@@ -127,6 +144,8 @@ export const DashboardPreferencesProvider: React.FC<PropsWithChildren> = ({
         setState((current) => ({ ...current, compactServers })),
       setNotificationsVisible: (notificationsVisible) =>
         setState((current) => ({ ...current, notificationsVisible })),
+      setNotificationsCollapsed: (notificationsCollapsed) =>
+        setState((current) => ({ ...current, notificationsCollapsed })),
       setNotificationCategoryEnabled: (category, enabled) =>
         setState((current) => ({
           ...current,

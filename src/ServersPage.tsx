@@ -9,6 +9,7 @@ import CompactProgressRow from "./components/CompactProgressRow";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useAuth } from "./AuthGate";
 import { useDashboardPreferences } from "./DashboardPreferencesContext";
+import { createDashboardServerState } from "./dashboardNavigation";
 import { useGameSlug } from "./GameContext";
 import { useAvatar } from "./hooks/useAvatar";
 import { buildRouteProgressFromLiveData } from "./routeProgress/routeProgress";
@@ -161,12 +162,18 @@ const ServersPage: React.FC = () => {
                   key={server.serverId}
                   className="server-card-grid"
                   style={{ cursor: "pointer" }}
-                  onClick={() => navigate(`/?server=${encodeURIComponent(server.serverId)}`)}
+                  onClick={() =>
+                    navigate("/", {
+                      state: createDashboardServerState(server.serverId),
+                    })
+                  }
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
-                      navigate(`/?server=${encodeURIComponent(server.serverId)}`);
+                      navigate("/", {
+                        state: createDashboardServerState(server.serverId),
+                      });
                     }
                   }}
                 >

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Bus, Check, Copy, Crosshair, MapPin, X } from "lucide-react";
-import { Link } from "react-router-dom";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
 import { shouldIncludeRunInRouteRunsList } from "../api/routeRuns";
@@ -255,12 +254,15 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
                       className={`live-player-menu__avatar${avatarLoading ? " live-player-menu__avatar--loading" : ""}`}
                     />
                     <div className="live-player-menu__name-wrap">
-                      <Link to={profilePath} className="live-player-menu__name-link" style={profileNameColor ? { color: profileNameColor } : undefined}>
+                      <span
+                        className="live-player-menu__name-link"
+                        style={profileNameColor ? { color: profileNameColor } : undefined}
+                      >
                         {player.displayName || player.username}
-                      </Link>
-                      <Link to={profilePath} className="live-player-menu__username-link">
+                      </span>
+                      <span className="live-player-menu__username-link">
                         @{player.username}
-                      </Link>
+                      </span>
                     </div>
                   </div>
                   <div className="live-player-menu__badges">
