@@ -49,6 +49,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
   const { submitCommand, isSubmitting } = useModerationCommandSubmit(gameSlug);
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
+  const [announcementMessage, setAnnouncementMessage] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("60");
   const [destinationUserId, setDestinationUserId] = useState("");
   const [teamName, setTeamName] = useState<string>(TEAM_OPTIONS[0]);
@@ -208,6 +209,45 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
     }
   };
 
+  const submitAnnouncement = async (
+    action: "server_announcement" | "global_announcement"
+  ) => {
+    if (announcementMessage.trim().length === 0) {
+      notification.show({
+        tone: "error",
+        title: "Failed",
+        message: "An announcement message is required.",
+      });
+      return;
+    }
+
+    try {
+      await submitCommand(
+        {
+          action,
+          serverId: action === "server_announcement" ? serverId : undefined,
+          message: announcementMessage.trim(),
+        },
+        {
+          pendingMessage:
+            action === "server_announcement"
+              ? `Waiting for the server announcement to finish for ${serverId}.`
+              : "Waiting for the global announcement to finish.",
+          successMessage: () =>
+            action === "server_announcement"
+              ? "Server announcement updated."
+              : "Global announcement updated.",
+          failureMessage: (_command, error) =>
+            error?.message ??
+            `Failed to queue ${action === "server_announcement" ? "server" : "global"} announcement.`,
+        }
+      );
+      closeAfterSuccess();
+    } catch {
+      return;
+    }
+  };
+
   const buttonDisabled = isSubmitting;
 
   return (
@@ -292,6 +332,32 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
               disabled={buttonDisabled}
             >
               Alert
+            </button>
+          </div>
+        </div>
+
+        <div className="mod-message">
+          <span className="muted small">Announcements</span>
+          <textarea
+            value={announcementMessage}
+            onChange={(event) => setAnnouncementMessage(event.target.value)}
+            placeholder="Announcement text for this server or all live servers"
+            rows={3}
+          />
+          <div className="mod-actions" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 10 }}>
+            <button
+              type="button"
+              onClick={() => void submitAnnouncement("server_announcement")}
+              disabled={buttonDisabled}
+            >
+              Server Announcement
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitAnnouncement("global_announcement")}
+              disabled={buttonDisabled}
+            >
+              Global Announcement
             </button>
           </div>
         </div>

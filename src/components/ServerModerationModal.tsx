@@ -57,6 +57,39 @@ const ServerModerationModal: React.FC<Props> = ({
     }
   };
 
+  const queueGlobalBanner = async (message: string) => {
+    if (message.trim().length === 0) {
+      notification.show({
+        tone: "error",
+        title: "Failed",
+        message: "Enter announcement text, or use Clear Global.",
+      });
+      return;
+    }
+
+    try {
+      await submitCommand(
+        {
+          action: "global_announcement",
+          message,
+        },
+        {
+          pendingMessage:
+            message === "off"
+              ? "Waiting for the global banner clear to finish."
+              : "Waiting for the global announcement to finish.",
+          successMessage: () =>
+            message === "off" ? "Global banner cleared." : "Global announcement updated.",
+          failureMessage: (_command, error) =>
+            error?.message ?? "Failed to queue global announcement.",
+        }
+      );
+      onClose();
+    } catch {
+      return;
+    }
+  };
+
   const queueShutdown = async () => {
     if (
       !window.confirm(
@@ -107,11 +140,11 @@ const ServerModerationModal: React.FC<Props> = ({
         </div>
 
         <div className="mod-message">
-          <span className="muted small">Server Banner</span>
+          <span className="muted small">Announcements</span>
           <textarea
             value={bannerMessage}
             onChange={(event) => setBannerMessage(event.target.value)}
-            placeholder="Banner text for this server"
+            placeholder="Announcement text. Use 'off' to clear a banner."
             rows={3}
           />
           <div className="mod-actions" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 10 }}>
@@ -121,7 +154,15 @@ const ServerModerationModal: React.FC<Props> = ({
               onClick={() => void queueBanner(bannerMessage)}
               disabled={isSubmitting}
             >
-              {isSubmitting ? "Queueing..." : "Set Banner"}
+              {isSubmitting ? "Queueing..." : "Server Announcement"}
+            </button>
+            <button
+              className="view-map"
+              type="button"
+              onClick={() => void queueGlobalBanner(bannerMessage)}
+              disabled={isSubmitting}
+            >
+              Global Announcement
             </button>
             <button
               className="view-map"
@@ -129,7 +170,15 @@ const ServerModerationModal: React.FC<Props> = ({
               onClick={() => void queueBanner("off")}
               disabled={isSubmitting}
             >
-              Clear Banner
+              Clear Server
+            </button>
+            <button
+              className="view-map"
+              type="button"
+              onClick={() => void queueGlobalBanner("off")}
+              disabled={isSubmitting}
+            >
+              Clear Global
             </button>
           </div>
         </div>

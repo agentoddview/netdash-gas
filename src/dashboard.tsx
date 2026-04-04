@@ -1478,6 +1478,11 @@ export const globalStyles = `
     border: 1px solid var(--border);
     border-radius: 10px;
     background: rgba(0, 0, 0, 0.2);
+    position: relative;
+    isolation: isolate;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .player-row--compact {
@@ -1503,6 +1508,8 @@ export const globalStyles = `
     min-width: 0;
     display: grid;
     gap: 6px;
+    position: relative;
+    z-index: 1;
   }
 
   .player-row-compact__name-row {
@@ -1578,6 +1585,8 @@ export const globalStyles = `
     align-items: center;
     gap: 8px;
     min-width: 180px;
+    position: relative;
+    z-index: 1;
   }
 
   .avatar {
@@ -1604,6 +1613,11 @@ export const globalStyles = `
     font: inherit;
     line-height: inherit;
     cursor: pointer;
+    position: relative;
+    z-index: 1;
+    mix-blend-mode: normal;
+    -webkit-text-fill-color: currentColor;
+    text-shadow: none;
   }
 
   .username-link:hover {
@@ -1618,6 +1632,17 @@ export const globalStyles = `
   .theme-light .username-link--selected {
     color: #2563eb;
     text-shadow: none;
+  }
+
+  .player-row .muted,
+  .player-row-compact__display,
+  .player-row-compact__secondary-meta,
+  .player-row-compact__route-pill,
+  .player-row-compact__meta-pill {
+    position: relative;
+    z-index: 1;
+    mix-blend-mode: normal;
+    -webkit-text-fill-color: currentColor;
   }
 
   .role-icon {
