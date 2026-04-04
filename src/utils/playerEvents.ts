@@ -14,6 +14,7 @@ type EventSnapshot = {
 };
 
 type EventLike = {
+  robloxUserId?: number | null;
   username?: string | null;
   displayName?: string | null;
   category?: string | null;
@@ -22,7 +23,39 @@ type EventLike = {
   payload?: Record<string, unknown> | null;
 };
 
-export const PLAYER_EVENT_CATEGORY_COLORS: Record<NotificationCategory, string> = {
+export type PlayerEventTextPart =
+  | {
+      kind: "text";
+      text: string;
+    }
+  | {
+      kind: "player";
+      text: string;
+      robloxUserId: number;
+    }
+  | {
+      kind: "stop";
+      text: string;
+      stopName: string;
+    }
+  | {
+      kind: "cash";
+      text: string;
+      robloxUserId: number;
+    };
+
+export type PlayerEventDescription = {
+  category: NotificationCategory;
+  title: string;
+  detail: string | null;
+  titleParts: PlayerEventTextPart[];
+  detailParts: PlayerEventTextPart[];
+};
+
+export const PLAYER_EVENT_CATEGORY_COLORS: Record<
+  NotificationCategory,
+  string
+> = {
   joins: "#22c55e",
   leaves: "#f87171",
   cash: "#facc15",
@@ -79,7 +112,10 @@ const humanizeToken = (value: string | null | undefined) => {
     .join(" ");
 };
 
-const getSnapshot = (payload: Record<string, unknown> | null | undefined, key: "previous" | "current"): EventSnapshot | null => {
+const getSnapshot = (
+  payload: Record<string, unknown> | null | undefined,
+  key: "previous" | "current"
+): EventSnapshot | null => {
   if (!payload) return null;
   const candidate = payload[key];
   if (!candidate || typeof candidate !== "object") return null;
@@ -110,7 +146,11 @@ const formatCurrencyDelta = (value: number | null | undefined) => {
   return "$0";
 };
 
-const resolvePlayerName = (event: EventLike, current: EventSnapshot | null, previous: EventSnapshot | null) => {
+const resolvePlayerName = (
+  event: EventLike,
+  current: EventSnapshot | null,
+  previous: EventSnapshot | null
+) => {
   return (
     current?.displayName ??
     current?.username ??
@@ -132,7 +172,55 @@ const describeTeam = (snapshot: EventSnapshot | null) => {
   return snapshot.team ?? snapshot.role ?? null;
 };
 
-export const describePlayerEvent = (event: EventLike) => {
+const isValidRobloxUserId = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
+const textPart = (text: string): PlayerEventTextPart => ({
+  kind: "text",
+  text,
+});
+
+const playerPart = (
+  text: string,
+  robloxUserId: number | null | undefined
+): PlayerEventTextPart =>
+  isValidRobloxUserId(robloxUserId)
+    ? {
+        kind: "player",
+        text,
+        robloxUserId,
+      }
+    : textPart(text);
+
+const stopPart = (stopName: string | null | undefined): PlayerEventTextPart => {
+  const trimmed = typeof stopName === "string" ? stopName.trim() : "";
+  return trimmed.length > 0
+    ? {
+        kind: "stop",
+        text: trimmed,
+        stopName: trimmed,
+      }
+    : textPart("a stop");
+};
+
+const cashPart = (
+  text: string,
+  robloxUserId: number | null | undefined
+): PlayerEventTextPart =>
+  isValidRobloxUserId(robloxUserId)
+    ? {
+        kind: "cash",
+        text,
+        robloxUserId,
+      }
+    : textPart(text);
+
+const partsToText = (parts: PlayerEventTextPart[]) =>
+  parts.map((part) => part.text).join("");
+
+export const describePlayerEvent = (
+  event: EventLike
+): PlayerEventDescription => {
   const category = coerceNotificationCategory(event.category);
   const payload = event.payload ?? null;
   const previous = getSnapshot(payload, "previous");
@@ -148,84 +236,142 @@ export const describePlayerEvent = (event: EventLike) => {
   const nextStop = current?.nextStop ?? null;
   const previousTeam = describeTeam(previous);
   const currentTeam = describeTeam(current);
+  const actor = playerPart(playerName, event.robloxUserId);
+
+  const finalizeDescription = (
+    titleParts: PlayerEventTextPart[],
+    detailParts: PlayerEventTextPart[] = []
+  ): PlayerEventDescription => {
+    const title = partsToText(titleParts).trim();
+    const detail = partsToText(detailParts).trim();
+    return {
+      category,
+      title,
+      detail: detail.length > 0 ? detail : null,
+      titleParts,
+      detailParts,
+    };
+  };
 
   switch (event.type) {
     case "join":
-      return {
-        category,
-        title: `${playerName} joined`,
-        detail: currentTeam ? `Spawned as ${currentTeam}` : "Entered the selected server.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" joined")],
+        currentTeam
+          ? [textPart("Spawned as "), textPart(currentTeam)]
+          : [textPart("Entered the selected server.")]
+      );
     case "leave":
-      return {
-        category,
-        title: `${playerName} left`,
-        detail: previousRoute ? `Last active on route ${previousRoute}.` : "Left the selected server.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" left")],
+        previousRoute
+          ? [textPart(`Last active on route ${previousRoute}.`)]
+          : [textPart("Left the selected server.")]
+      );
     case "bus_spawned":
-      return {
-        category,
-        title: `${playerName} spawned a bus`,
-        detail: currentVehicle ? `Vehicle ${currentVehicle}` : "Vehicle assigned.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" spawned a bus")],
+        currentVehicle
+          ? [textPart(`Vehicle ${currentVehicle}`)]
+          : [textPart("Vehicle assigned.")]
+      );
     case "bus_changed":
-      return {
-        category,
-        title: `${playerName} changed bus`,
-        detail:
-          previousVehicle && currentVehicle
-            ? `${previousVehicle} -> ${currentVehicle}`
-            : currentVehicle ?? previousVehicle ?? "Vehicle updated.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" changed bus")],
+        [
+          textPart(
+            previousVehicle && currentVehicle
+              ? `${previousVehicle} -> ${currentVehicle}`
+              : currentVehicle ?? previousVehicle ?? "Vehicle updated."
+          ),
+        ]
+      );
     case "route_started":
-      return {
-        category,
-        title: `${playerName} started route ${currentRoute ?? ""}`.trim(),
-        detail: currentStop ? `Current stop ${currentStop}.` : "Entered service.",
-      };
+      return finalizeDescription(
+        [
+          actor,
+          textPart(" started route"),
+          ...(currentRoute ? [textPart(` ${currentRoute}`)] : []),
+        ],
+        currentStop
+          ? [textPart("Current stop "), stopPart(currentStop), textPart(".")]
+          : [textPart("Entered service.")]
+      );
     case "route_changed":
-      return {
-        category,
-        title: `${playerName} changed route`,
-        detail:
-          previousRoute && currentRoute
-            ? `${previousRoute} -> ${currentRoute}`
-            : currentRoute ?? previousRoute ?? "Route updated.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" changed route")],
+        [
+          textPart(
+            previousRoute && currentRoute
+              ? `${previousRoute} -> ${currentRoute}`
+              : currentRoute ?? previousRoute ?? "Route updated."
+          ),
+        ]
+      );
     case "route_cleared":
-      return {
-        category,
-        title: `${playerName} cleared the route`,
-        detail: previousRoute ? `Previous route ${previousRoute}.` : "Returned to no assigned route.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" cleared the route")],
+        previousRoute
+          ? [textPart(`Previous route ${previousRoute}.`)]
+          : [textPart("Returned to no assigned route.")]
+      );
     case "stop_changed":
-      return {
-        category,
-        title: `${playerName} reached ${currentStop ?? "a new stop"}`,
-        detail: nextStop ? `Next stop ${nextStop}.` : "Stop progression updated.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" reached "), stopPart(currentStop)],
+        nextStop
+          ? [textPart("Next stop "), stopPart(nextStop), textPart(".")]
+          : [textPart("Stop progression updated.")]
+      );
     case "team_changed":
-      return {
-        category,
-        title: `${playerName} changed team`,
-        detail:
-          previousTeam && currentTeam
-            ? `${previousTeam} -> ${currentTeam}`
-            : currentTeam ?? previousTeam ?? "Role updated.",
-      };
+      return finalizeDescription(
+        [actor, textPart(" changed team")],
+        [
+          textPart(
+            previousTeam && currentTeam
+              ? `${previousTeam} -> ${currentTeam}`
+              : currentTeam ?? previousTeam ?? "Role updated."
+          ),
+        ]
+      );
     case "cash_changed":
-      return {
-        category,
-        title: `${playerName} cash ${cashDelta ?? "updated"}`,
-        detail: currentCash ? `Current balance ${currentCash}.` : "Cash snapshot updated.",
-      };
+      return finalizeDescription(
+        cashDelta
+          ? [actor, textPart(" cash "), cashPart(cashDelta, event.robloxUserId)]
+          : [actor, textPart(" cash updated")],
+        currentCash
+          ? [
+              textPart("Current balance "),
+              cashPart(currentCash, event.robloxUserId),
+              textPart("."),
+            ]
+          : [textPart("Cash snapshot updated.")]
+      );
     default:
-      return {
-        category,
-        title: `${playerName} ${humanizeToken(event.type ?? event.category ?? "update").toLowerCase()}`,
-        detail: currentRoute
-          ? `Route ${currentRoute}${currentStop ? `, stop ${currentStop}` : ""}.`
-          : currentTeam ?? currentVehicle ?? currentCash ?? "Live progression updated.",
-      };
+      return finalizeDescription(
+        [
+          actor,
+          textPart(
+            ` ${humanizeToken(
+              event.type ?? event.category ?? "update"
+            ).toLowerCase()}`
+          ),
+        ],
+        currentRoute
+          ? [
+              textPart(`Route ${currentRoute}`),
+              ...(currentStop
+                ? [textPart(", stop "), stopPart(currentStop)]
+                : []),
+              textPart("."),
+            ]
+          : [
+              textPart(
+                currentTeam ??
+                  currentVehicle ??
+                  currentCash ??
+                  "Live progression updated."
+              ),
+            ]
+      );
   }
 };

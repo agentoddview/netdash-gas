@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { Avatar } from "./components/Avatar";
 import { globalStyles } from "./dashboard";
@@ -894,6 +894,7 @@ const formatBusTitle = (key: string) => {
 const PlayerDetailPage: React.FC = () => {
   const { robloxUserId } = useParams<{ robloxUserId: string }>();
   const playerId = Number(robloxUserId);
+  const location = useLocation();
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
   const { data, loading, error, refetch } = usePlayerDetail(robloxUserId ?? "");
@@ -943,6 +944,17 @@ const PlayerDetailPage: React.FC = () => {
     () => (routeRunsQuery.data ?? []).filter((run) => shouldIncludeRunInRouteRunsList(run)),
     [routeRunsQuery.data]
   );
+
+  useEffect(() => {
+    const hash = location.hash.replace(/^#/, "").trim();
+    if (!hash || !Number.isFinite(playerId)) return;
+    const frame = window.requestAnimationFrame(() => {
+      const el = document.getElementById(hash);
+      if (!el) return;
+      el.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.hash, playerId]);
   const runContextKey =
     selectedServerId && Number.isFinite(playerId) ? `${selectedServerId}:${playerId}` : null;
 
@@ -1571,7 +1583,11 @@ const PlayerDetailPage: React.FC = () => {
         onSelectSession={(sessionId) => setSelectedSessionId(sessionId)}
       />
 
-      <section className="panel">
+      <section
+        id="cash-log"
+        className="panel"
+        style={{ scrollMarginTop: 24 }}
+      >
         <div className="panel-header">
           <div>
             <p className="muted small">Economy</p>

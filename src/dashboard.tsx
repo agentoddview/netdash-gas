@@ -428,8 +428,10 @@ const DashboardPage: React.FC = () => {
 
   const servers = playersState?.servers || [];
   const currentServerId = selectedServerId ?? servers[0]?.serverId ?? "";
+  const currentServer =
+    servers.find((server) => server.serverId === currentServerId) ?? null;
   const currentServerPlayers =
-    servers.find((server) => server.serverId === currentServerId)?.players ?? [];
+    currentServer?.players ?? [];
   const selectedPlayerContext = (() => {
     if (selected?.kind !== "player") return null;
     const selectedPlayerServerId = selected.serverId;
@@ -606,7 +608,12 @@ const DashboardPage: React.FC = () => {
       panelModeRow={<PanelModeRow mode={panelMode} setMode={setPanelMode} />}
       drawerOpen
       floatingBottomRight={
-        currentServerId ? <LiveNotificationsPanel serverId={currentServerId} /> : null
+        currentServerId ? (
+          <LiveNotificationsPanel
+            serverId={currentServerId}
+            serverLabel={shortenServerId(currentServerId)}
+          />
+        ) : null
       }
       serverSelect={
         <select
