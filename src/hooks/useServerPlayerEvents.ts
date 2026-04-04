@@ -19,12 +19,47 @@ export const useServerPlayerEvents = (
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const afterIdRef = useRef(0);
+  const anchoredToLatestRef = useRef(false);
 
   useEffect(() => {
     afterIdRef.current = 0;
+    anchoredToLatestRef.current = false;
     setEvents([]);
     setError(null);
   }, [gameSlug, serverId]);
+
+  const anchorToLatest = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!enabled || !serverId || anchoredToLatestRef.current) return;
+      const params = new URLSearchParams({
+        game: gameSlug,
+        afterId: String(afterIdRef.current),
+        limit: "1",
+        seedLatest: "1",
+      });
+      const res = await fetch(
+        `${API_BASE}/servers/${encodeURIComponent(
+          serverId
+        )}/player-events?${params.toString()}`,
+        {
+          signal,
+          credentials: "include",
+          cache: "no-store",
+        }
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `Request failed with status ${res.status}`);
+      }
+      const json = (await res.json()) as ServerPlayerEventsResponse;
+      if (signal?.aborted) return;
+      if (typeof json.nextAfterId === "number" && Number.isFinite(json.nextAfterId)) {
+        afterIdRef.current = json.nextAfterId;
+      }
+      anchoredToLatestRef.current = true;
+    },
+    [enabled, gameSlug, serverId]
+  );
 
   const fetchEvents = useCallback(
     async (signal?: AbortSignal) => {
@@ -83,7 +118,16 @@ export const useServerPlayerEvents = (
     const run = async () => {
       controller?.abort();
       controller = new AbortController();
-      await fetchEvents(controller.signal);
+      try {
+        if (!anchoredToLatestRef.current) {
+          await anchorToLatest(controller.signal);
+          if (controller.signal.aborted) return;
+        }
+        await fetchEvents(controller.signal);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Failed to load events");
+      }
     };
     void run();
     const interval = window.setInterval(run, pollIntervalMs);
@@ -91,7 +135,7 @@ export const useServerPlayerEvents = (
       controller?.abort();
       window.clearInterval(interval);
     };
-  }, [enabled, fetchEvents, pollIntervalMs, serverId]);
+  }, [anchorToLatest, enabled, fetchEvents, pollIntervalMs, serverId]);
 
   return {
     events,
