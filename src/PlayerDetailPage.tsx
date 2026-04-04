@@ -321,6 +321,10 @@ const playerDetailStyles = `
     .live-session-grid {
       grid-template-columns: minmax(0, 1fr);
     }
+
+    .route-timeline-progress--header {
+      margin-left: 0;
+    }
   }
 
   .live-session-left {
@@ -342,7 +346,7 @@ const playerDetailStyles = `
     border-radius: 12px;
     overflow: hidden;
     border: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.03);
+    background: transparent;
     flex-shrink: 0;
   }
 
@@ -350,6 +354,7 @@ const playerDetailStyles = `
     width: 100%;
     height: 100%;
     object-fit: cover;
+    background: transparent;
     display: block;
   }
 
@@ -458,6 +463,11 @@ const playerDetailStyles = `
 
   .route-timeline-progress {
     flex-shrink: 0;
+  }
+
+  .route-timeline-progress--header {
+    align-self: flex-start;
+    margin-left: 12px;
   }
 
   .route-timeline-route-badge {

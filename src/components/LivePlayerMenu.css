@@ -237,7 +237,7 @@
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
+  background: transparent;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
   margin-top: 8px;
   margin-bottom: 12px;
@@ -252,11 +252,11 @@
 
 .live-player-menu__scroll-surface {
   padding: 2px 0 8px;
-  background: linear-gradient(165deg, rgba(15, 23, 42, 0.95), rgba(2, 6, 23, 0.92));
+  background: transparent;
 }
 
 .live-player-menu--light .live-player-menu__scroll-surface {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.94), rgba(243, 247, 255, 0.92));
+  background: transparent;
 }
 
 .busHeroImg {
@@ -265,6 +265,7 @@
   object-fit: cover;
   object-position: center;
   display: block;
+  background: transparent;
 }
 
 .busHeroPlaceholder {
@@ -311,7 +312,7 @@
 
 .live-player-menu--light .busHero {
   border-color: rgba(15, 23, 42, 0.14);
-  background: rgba(255, 255, 255, 0.8);
+  background: transparent;
 }
 
 .live-player-menu--light .busHeroPlaceholder {

@@ -15,6 +15,7 @@ import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { useRouteRun } from "./hooks/useRouteRun";
 import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
+import { formatRelativeTime } from "./utils/relativeTime";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useGameSlug } from "./GameContext";
 import type { DashboardRouteState, DashboardSelection } from "./dashboardNavigation";
@@ -441,14 +442,7 @@ const DashboardPage: React.FC = () => {
     if (!value) return "-";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
-    return new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    }).format(date);
+    return formatRelativeTime(date);
   };
 
   const avatarUrl = (userId: number) => avatarMap[userId] || headshotApiUrl(userId);

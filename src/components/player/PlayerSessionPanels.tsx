@@ -120,6 +120,15 @@ export const PlayerLiveSessionPanel: React.FC<PlayerLiveSessionPanelProps> = ({
             {formatPlayTime(sessionDurationSeconds)}
           </p>
         </div>
+        {isBusOperator ? (
+          <RouteProgressRing
+            snapshot={routeProgressSnapshot}
+            size={74}
+            strokeWidth={8}
+            label="Completion"
+            className="route-timeline-progress route-timeline-progress--header"
+          />
+        ) : null}
       </div>
 
       <div className={isBusOperator ? "live-session-grid" : ""}>
@@ -263,13 +272,6 @@ export const PlayerLiveSessionPanel: React.FC<PlayerLiveSessionPanelProps> = ({
                     {selectedRouteTitle ?? "Route"}
                   </p>
                 </div>
-                <RouteProgressRing
-                  snapshot={routeProgressSnapshot}
-                  size={78}
-                  strokeWidth={8}
-                  label="Completion"
-                  className="route-timeline-progress"
-                />
               </div>
               <div className="route-timeline-meta">
                 <span className="route-timeline-meta-item">{busLabel}</span>

@@ -18,16 +18,16 @@ export type NotificationCategory =
   | "other";
 
 export type DashboardPreferencesState = {
-  compactPlayers: boolean;
-  compactServers: boolean;
+  compactLists: boolean;
+  detailedServerView: boolean;
   notificationsVisible: boolean;
   notificationsCollapsed: boolean;
   notificationCategories: Record<NotificationCategory, boolean>;
 };
 
 type DashboardPreferencesContextValue = DashboardPreferencesState & {
-  setCompactPlayers: (value: boolean) => void;
-  setCompactServers: (value: boolean) => void;
+  setCompactLists: (value: boolean) => void;
+  setDetailedServerView: (value: boolean) => void;
   setNotificationsVisible: (value: boolean) => void;
   setNotificationsCollapsed: (value: boolean) => void;
   setNotificationCategoryEnabled: (
@@ -39,8 +39,8 @@ type DashboardPreferencesContextValue = DashboardPreferencesState & {
 const DASHBOARD_PREFERENCES_KEY = "netdash-dashboard-preferences";
 
 const defaultState: DashboardPreferencesState = {
-  compactPlayers: false,
-  compactServers: false,
+  compactLists: false,
+  detailedServerView: true,
   notificationsVisible: true,
   notificationsCollapsed: false,
   notificationCategories: {
@@ -81,15 +81,25 @@ const readStoredState = (): DashboardPreferencesState => {
     const raw = window.localStorage.getItem(DASHBOARD_PREFERENCES_KEY);
     if (!raw) return defaultState;
     const parsed = JSON.parse(raw) as Partial<DashboardPreferencesState>;
+    const legacyCompactPlayers =
+      typeof (parsed as { compactPlayers?: unknown }).compactPlayers === "boolean"
+        ? Boolean((parsed as { compactPlayers?: boolean }).compactPlayers)
+        : null;
+    const legacyCompactServers =
+      typeof (parsed as { compactServers?: unknown }).compactServers === "boolean"
+        ? Boolean((parsed as { compactServers?: boolean }).compactServers)
+        : null;
     return {
-      compactPlayers:
-        typeof parsed.compactPlayers === "boolean"
-          ? parsed.compactPlayers
-          : defaultState.compactPlayers,
-      compactServers:
-        typeof parsed.compactServers === "boolean"
-          ? parsed.compactServers
-          : defaultState.compactServers,
+      compactLists:
+        typeof parsed.compactLists === "boolean"
+          ? parsed.compactLists
+          : legacyCompactPlayers ?? false,
+      detailedServerView:
+        typeof parsed.detailedServerView === "boolean"
+          ? parsed.detailedServerView
+          : legacyCompactServers !== null
+            ? !legacyCompactServers
+            : defaultState.detailedServerView,
       notificationsVisible:
         typeof parsed.notificationsVisible === "boolean"
           ? parsed.notificationsVisible
@@ -138,10 +148,10 @@ export const DashboardPreferencesProvider: React.FC<PropsWithChildren> = ({
   const value = useMemo<DashboardPreferencesContextValue>(
     () => ({
       ...state,
-      setCompactPlayers: (compactPlayers) =>
-        setState((current) => ({ ...current, compactPlayers })),
-      setCompactServers: (compactServers) =>
-        setState((current) => ({ ...current, compactServers })),
+      setCompactLists: (compactLists) =>
+        setState((current) => ({ ...current, compactLists })),
+      setDetailedServerView: (detailedServerView) =>
+        setState((current) => ({ ...current, detailedServerView })),
       setNotificationsVisible: (notificationsVisible) =>
         setState((current) => ({ ...current, notificationsVisible })),
       setNotificationsCollapsed: (notificationsCollapsed) =>

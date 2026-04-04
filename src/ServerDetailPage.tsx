@@ -9,6 +9,7 @@ import { useAvatarMap } from "./useAvatarMap";
 import MapShell from "./components/MapShell";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useGameSlug } from "./GameContext";
+import { formatRelativeTime } from "./utils/relativeTime";
 
 const API_BASE = import.meta.env.VITE_API_URL;
 
@@ -145,14 +146,7 @@ const ServerDetailPage: React.FC = () => {
     if (!iso) return "—";
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return "—";
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    }).format(date);
+    return formatRelativeTime(date);
   };
 
   if (loading) {

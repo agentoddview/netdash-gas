@@ -133,7 +133,7 @@ const PlayersPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { data, loading, error } = usePlayersSearch(search);
-  const { compactPlayers } = useDashboardPreferences();
+  const { compactLists } = useDashboardPreferences();
 
   const players = useMemo(() => data ?? [], [data]);
 
@@ -179,7 +179,7 @@ const PlayersPage: React.FC = () => {
               <PlayerListItem
                 key={player.robloxUserId}
                 player={player}
-                compact={compactPlayers}
+                compact={compactLists}
                 onClick={() => navigate(`/players/${player.robloxUserId}`)}
               />
             ))}

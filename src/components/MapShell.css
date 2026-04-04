@@ -2,7 +2,7 @@
   --gap: 12px;
   --hud-w: 420px;
   --hud-pad: 18px;
-  --server-select-w: 340px;
+  --server-select-w: 390px;
   --server-select-h: 86px;
   --drawer-w: 420px;
   position: relative;
@@ -304,8 +304,8 @@
 
 .topRightStatCard {
   height: 56px;
-  min-width: 128px;
-  padding: 8px 14px;
+  min-width: 156px;
+  padding: 8px 16px;
   display: grid;
   align-content: center;
 }
@@ -333,6 +333,7 @@
   justify-content: flex-end;
   gap: 8px;
   flex: 0 0 auto;
+  margin-left: 4px;
 }
 
 .topRightChipRow .status-chip {
