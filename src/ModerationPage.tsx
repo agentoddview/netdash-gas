@@ -30,6 +30,8 @@ type ActionConfig = {
   requiresServer: boolean;
   requiresPlayer: boolean;
   requiresLivePlayerSelection: boolean;
+  requiresDestinationPlayer: boolean;
+  requiresTeamSelection: boolean;
   allowsManualUserId: boolean;
   requiresMessage: boolean;
   requiresReason: boolean;
@@ -61,35 +63,41 @@ type LiveTargetPlayer = {
 };
 
 const ALL_SERVERS_VALUE = "__all_servers__";
+const COMMAND_HISTORY_PAGE_SIZE = 10;
+const TEAM_OPTIONS = ["Passenger", "Bus Operator", "Transit Police"] as const;
 
 const ACTIONS: ActionConfig[] = [
   {
     value: "server_announcement",
-    label: "Server Announcement",
-    description: "Send a message to one live server.",
+    label: "Server Banner",
+    description: "Set or clear the persistent Adonis banner on one live server.",
     requiresServer: true,
     requiresPlayer: false,
     requiresLivePlayerSelection: false,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: false,
     requiresMessage: true,
     requiresReason: false,
     requiresDuration: false,
-    submitLabel: "Queue Server Announcement",
-    targetHelp: "Choose a live server. The backend queues the command for that server.",
+    submitLabel: "Queue Server Banner",
+    targetHelp: "Choose a live server. Enter banner text, or use 'off' to clear the banner.",
   },
   {
     value: "global_announcement",
-    label: "Global Announcement",
-    description: "Send a message to all live servers.",
+    label: "Global Banner",
+    description: "Set or clear the persistent Adonis banner on all live servers.",
     requiresServer: false,
     requiresPlayer: false,
     requiresLivePlayerSelection: false,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: false,
     requiresMessage: true,
     requiresReason: false,
     requiresDuration: false,
-    submitLabel: "Queue Global Announcement",
-    targetHelp: "Targets all currently live servers for the selected game.",
+    submitLabel: "Queue Global Banner",
+    targetHelp: "Targets all currently live servers. Enter banner text, or use 'off' to clear the banner.",
   },
   {
     value: "kick_player",
@@ -98,6 +106,8 @@ const ACTIONS: ActionConfig[] = [
     requiresServer: true,
     requiresPlayer: true,
     requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: false,
     requiresMessage: false,
     requiresReason: true,
@@ -113,6 +123,8 @@ const ACTIONS: ActionConfig[] = [
     requiresServer: true,
     requiresPlayer: true,
     requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: false,
     requiresMessage: false,
     requiresReason: true,
@@ -121,12 +133,78 @@ const ACTIONS: ActionConfig[] = [
     targetHelp: "Warnings target a live player on the selected server and record the reason in history.",
   },
   {
+    value: "respawn_player",
+    label: "Respawn Player",
+    description: "Force a player to respawn on a selected live server.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Respawn",
+    targetHelp: "Respawn targets must be selected from the live player list on the chosen server.",
+  },
+  {
+    value: "teleport_player",
+    label: "Teleport Player",
+    description: "Teleport one live player to another player on the same live server.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: true,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Teleport",
+    targetHelp: "Choose a live player to move, then choose another live player on the same server as the destination.",
+  },
+  {
+    value: "set_team_player",
+    label: "Change Team",
+    description: "Move a live player to Passenger, Bus Operator, or Transit Police.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: true,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Team Change",
+    targetHelp: "Choose a live player on the selected server, then pick the destination team.",
+  },
+  {
+    value: "jail_player",
+    label: "Jail Player",
+    description: "Jail a player on a selected live server using Adonis.",
+    requiresServer: true,
+    requiresPlayer: true,
+    requiresLivePlayerSelection: true,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
+    allowsManualUserId: false,
+    requiresMessage: false,
+    requiresReason: false,
+    requiresDuration: false,
+    submitLabel: "Queue Jail",
+    targetHelp: "Jail targets must be selected from the live player list on the chosen server.",
+  },
+  {
     value: "temp_ban_player",
     label: "Temp Ban Player",
     description: "Issue a temporary backend ban and sync it to live servers.",
     requiresServer: false,
     requiresPlayer: true,
     requiresLivePlayerSelection: false,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: true,
     requiresMessage: false,
     requiresReason: true,
@@ -141,6 +219,8 @@ const ACTIONS: ActionConfig[] = [
     requiresServer: false,
     requiresPlayer: true,
     requiresLivePlayerSelection: false,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: true,
     requiresMessage: false,
     requiresReason: true,
@@ -156,6 +236,8 @@ const ACTIONS: ActionConfig[] = [
     requiresServer: false,
     requiresPlayer: true,
     requiresLivePlayerSelection: false,
+    requiresDestinationPlayer: false,
+    requiresTeamSelection: false,
     allowsManualUserId: true,
     requiresMessage: false,
     requiresReason: true,
@@ -448,6 +530,20 @@ const moderationStyles = `
     border: 1px dashed var(--border);
     text-align: center;
   }
+
+  .moderation-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+
+  .moderation-pagination-status {
+    color: var(--muted);
+    font-size: 12px;
+  }
 ` + `
   @media (max-width: 1024px) {
     .moderation-grid {
@@ -532,7 +628,9 @@ const formatTargetLabel = (
   targetDisplayName: string | null,
   targetUsername: string | null
 ): string => {
-  if (targetUserId === null) return "-";
+  if (targetUserId === null) {
+    return targetDisplayName || targetUsername || "-";
+  }
   const display = targetDisplayName || targetUsername || `User ${targetUserId}`;
   return `${display} (${targetUserId})`;
 };
@@ -637,6 +735,8 @@ const ModerationPage: React.FC = () => {
   const [playerSearch, setPlayerSearch] = useState("");
   const [userIdInput, setUserIdInput] = useState("");
   const [selectedLivePlayer, setSelectedLivePlayer] = useState<LiveTargetPlayer | null>(null);
+  const [selectedDestinationUserId, setSelectedDestinationUserId] = useState("");
+  const [selectedTeamName, setSelectedTeamName] = useState<string>(TEAM_OPTIONS[0]);
   const [message, setMessage] = useState("");
   const [reason, setReason] = useState("");
   const [durationValue, setDurationValue] = useState("1");
@@ -644,6 +744,7 @@ const ModerationPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ModerationFeedback | null>(null);
   const [pendingBanId, setPendingBanId] = useState<string | null>(null);
+  const [commandHistoryPage, setCommandHistoryPage] = useState(1);
 
   const deferredPlayerSearch = useDeferredValue(playerSearch);
   const currentAction = getActionConfig(action);
@@ -652,7 +753,7 @@ const ModerationPage: React.FC = () => {
   const livePlayerTargets = useMemo(() => flattenLivePlayers(liveServers), [liveServers]);
   const commandsQuery = useModerationCommandHistory(gameSlug, {
     enabled: mayViewHistory,
-    limit: 50,
+    limit: 200,
   });
   const bansQuery = useModerationBans(gameSlug, {
     enabled: mayViewBans,
@@ -701,6 +802,35 @@ const ModerationPage: React.FC = () => {
       })
       .slice(0, 12);
   }, [currentAction.requiresServer, deferredPlayerSearch, effectiveServerId, livePlayerTargets]);
+  const destinationPlayers = useMemo(() => {
+    if (!currentAction.requiresDestinationPlayer) return [];
+    if (!effectiveServerId || effectiveServerId === ALL_SERVERS_VALUE) return [];
+
+    return livePlayerTargets.filter(
+      (player) =>
+        player.serverId === effectiveServerId &&
+        player.userId !== targetUserIdForSubmit
+    );
+  }, [
+    currentAction.requiresDestinationPlayer,
+    effectiveServerId,
+    livePlayerTargets,
+    targetUserIdForSubmit,
+  ]);
+  const resolvedDestinationPlayer = useMemo(() => {
+    const parsed = Number(selectedDestinationUserId);
+    if (!Number.isInteger(parsed) || parsed <= 0) return null;
+    return destinationPlayers.find((player) => player.userId === parsed) ?? null;
+  }, [destinationPlayers, selectedDestinationUserId]);
+  const commandHistoryPageCount = useMemo(
+    () => Math.max(1, Math.ceil(commands.length / COMMAND_HISTORY_PAGE_SIZE)),
+    [commands]
+  );
+  const activeCommandHistoryPage = Math.min(commandHistoryPage, commandHistoryPageCount);
+  const pagedCommands = useMemo(() => {
+    const startIndex = (activeCommandHistoryPage - 1) * COMMAND_HISTORY_PAGE_SIZE;
+    return commands.slice(startIndex, startIndex + COMMAND_HISTORY_PAGE_SIZE);
+  }, [activeCommandHistoryPage, commands]);
 
   const totalLivePlayers = useMemo(
     () => liveServers.reduce((count, server) => count + server.players.length, 0),
@@ -719,6 +849,9 @@ const ModerationPage: React.FC = () => {
 
   const handleSelectLivePlayer = (player: LiveTargetPlayer) => {
     setSelectedLivePlayer(player);
+    if (selectedDestinationUserId === String(player.userId)) {
+      setSelectedDestinationUserId("");
+    }
     setPlayerSearch(`${player.displayName} (@${player.username})`);
     setUserIdInput(String(player.userId));
     setFormError(null);
@@ -732,6 +865,8 @@ const ModerationPage: React.FC = () => {
     setPlayerSearch("");
     setUserIdInput("");
     setSelectedLivePlayer(null);
+    setSelectedDestinationUserId("");
+    setSelectedTeamName(TEAM_OPTIONS[0]);
     setMessage("");
     setReason("");
     setDurationValue("1");
@@ -792,8 +927,18 @@ const ModerationPage: React.FC = () => {
       return;
     }
 
+    if (currentAction.requiresDestinationPlayer && !resolvedDestinationPlayer) {
+      setFormError("Choose a live destination player on the selected server.");
+      return;
+    }
+
+    if (currentAction.requiresTeamSelection && selectedTeamName.trim().length === 0) {
+      setFormError("Choose a destination team.");
+      return;
+    }
+
     if (currentAction.requiresMessage && message.trim().length === 0) {
-      setFormError("Enter the announcement message.");
+      setFormError("Enter banner text, or use 'off' to clear the banner.");
       return;
     }
 
@@ -840,6 +985,16 @@ const ModerationPage: React.FC = () => {
             ? effectiveServerId
             : undefined,
         userId: currentAction.requiresPlayer ? targetUserIdForSubmit : undefined,
+        targetUsername: resolvedSelectedLivePlayer?.username ?? undefined,
+        destinationUserId: currentAction.requiresDestinationPlayer
+          ? resolvedDestinationPlayer?.userId
+          : undefined,
+        destinationUsername: currentAction.requiresDestinationPlayer
+          ? resolvedDestinationPlayer?.username
+          : undefined,
+        teamName: currentAction.requiresTeamSelection
+          ? selectedTeamName.trim()
+          : undefined,
         reason: currentAction.requiresReason ? reason.trim() : undefined,
         message: currentAction.requiresMessage ? message.trim() : undefined,
         durationMinutes: durationMinutes ?? undefined,
@@ -948,86 +1103,142 @@ const ModerationPage: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="moderation-table-wrap">
-          <table className="moderation-table">
-            <thead>
-              <tr>
-                <th>Action</th>
-                <th>Target</th>
-                <th>Moderator</th>
-                <th>Server</th>
-                <th>Status</th>
-                <th>Requested</th>
-                <th>Result / Error</th>
-                <th>Ban State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {commands.map((command) => (
-                <tr key={command.id}>
-                  <td>
-                    <strong>{formatActionLabel(command.action)}</strong>
-                    {command.reason && <p className="muted small">{command.reason}</p>}
-                    {command.message && <p className="muted small">{command.message}</p>}
-                  </td>
-                  <td>
-                    {formatTargetLabel(
-                      command.targetUserId,
-                      command.targetDisplayName,
-                      command.targetUsername
-                    )}
-                  </td>
-                  <td>
-                    {formatModeratorLabel(
-                      command.moderatorDisplayName,
-                      command.moderatorUsername,
-                      command.moderatorUserId
-                    )}
-                  </td>
-                  <td>{formatServerLabel(command.serverId, command.serverName)}</td>
-                  <td>
-                    <span
-                      className={`moderation-status moderation-status--${getStatusDisplay(command.status).variant}`}
-                    >
-                      {getStatusDisplay(command.status).label}
-                    </span>
-                  </td>
-                  <td>{formatDateTime(command.createdAt)}</td>
-                  <td>
-                    <div className="moderation-result-cell">
-                      {command.result && (
-                        <div className="moderation-result-line">
-                          <span className="moderation-result-label">Result</span>
-                          <span>{command.result}</span>
-                        </div>
-                      )}
-                      {command.error && (
-                        <div className="moderation-result-line">
-                          <span className="moderation-result-label">Error</span>
-                          <span className="moderation-result-value--error">{command.error}</span>
-                        </div>
-                      )}
-                      {!command.result && !command.error && <span className="muted">-</span>}
-                    </div>
-                  </td>
-                  <td>
-                    {command.activeBan === null ? (
-                      "-"
-                    ) : (
-                      <span
-                        className={`moderation-status moderation-status--${
-                          command.activeBan ? "failed" : "success"
-                        }`}
-                      >
-                        {command.activeBan ? "Active" : "Inactive"}
-                      </span>
-                    )}
-                  </td>
+        <>
+          <div className="moderation-table-wrap">
+            <table className="moderation-table">
+              <thead>
+                <tr>
+                  <th>Action</th>
+                  <th>Target</th>
+                  <th>Moderator</th>
+                  <th>Server</th>
+                  <th>Status</th>
+                  <th>Requested</th>
+                  <th>Result / Error</th>
+                  <th>Ban State</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {pagedCommands.map((command) => (
+                  <tr key={command.id}>
+                    <td>
+                      <strong>{formatActionLabel(command.action)}</strong>
+                      {command.reason && <p className="muted small">{command.reason}</p>}
+                      {command.message && <p className="muted small">{command.message}</p>}
+                    </td>
+                    <td>
+                      {formatTargetLabel(
+                        command.targetUserId,
+                        command.targetDisplayName,
+                        command.targetUsername
+                      )}
+                      {(command.destinationUserId !== null || command.destinationUsername) && (
+                        <p className="muted small">
+                          To{" "}
+                          {formatTargetLabel(
+                            command.destinationUserId,
+                            null,
+                            command.destinationUsername
+                          )}
+                        </p>
+                      )}
+                      {command.teamName && (
+                        <p className="muted small">Team: {command.teamName}</p>
+                      )}
+                    </td>
+                    <td>
+                      {formatModeratorLabel(
+                        command.moderatorDisplayName,
+                        command.moderatorUsername,
+                        command.moderatorUserId
+                      )}
+                    </td>
+                    <td>{formatServerLabel(command.serverId, command.serverName)}</td>
+                    <td>
+                      <span
+                        className={`moderation-status moderation-status--${getStatusDisplay(command.status).variant}`}
+                      >
+                        {getStatusDisplay(command.status).label}
+                      </span>
+                    </td>
+                    <td>{formatDateTime(command.createdAt)}</td>
+                    <td>
+                      <div className="moderation-result-cell">
+                        {command.result && (
+                          <div className="moderation-result-line">
+                            <span className="moderation-result-label">Result</span>
+                            <span>{command.result}</span>
+                          </div>
+                        )}
+                        {command.error && (
+                          <div className="moderation-result-line">
+                            <span className="moderation-result-label">Error</span>
+                            <span className="moderation-result-value--error">{command.error}</span>
+                          </div>
+                        )}
+                        {!command.result && !command.error && <span className="muted">-</span>}
+                      </div>
+                    </td>
+                    <td>
+                      {command.activeBan === null ? (
+                        "-"
+                      ) : (
+                        <span
+                          className={`moderation-status moderation-status--${
+                            command.activeBan ? "failed" : "success"
+                          }`}
+                        >
+                          {command.activeBan ? "Active" : "Inactive"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="moderation-pagination">
+            <span className="moderation-pagination-status">
+              Showing{" "}
+              {commands.length === 0
+                ? 0
+                : (activeCommandHistoryPage - 1) * COMMAND_HISTORY_PAGE_SIZE + 1}
+              -
+              {Math.min(
+                activeCommandHistoryPage * COMMAND_HISTORY_PAGE_SIZE,
+                commands.length
+              )}{" "}
+              of {commands.length}
+            </span>
+            <div className="moderation-pill-row">
+              <span className="pill">
+                Page {activeCommandHistoryPage} of {commandHistoryPageCount}
+              </span>
+              <button
+                className="view-map"
+                type="button"
+                onClick={() =>
+                  setCommandHistoryPage((page) => Math.max(1, page - 1))
+                }
+                disabled={activeCommandHistoryPage <= 1}
+              >
+                Previous
+              </button>
+              <button
+                className="view-map"
+                type="button"
+                onClick={() =>
+                  setCommandHistoryPage((page) =>
+                    Math.min(commandHistoryPageCount, page + 1)
+                  )
+                }
+                disabled={activeCommandHistoryPage >= commandHistoryPageCount}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </>
       )}
     </section>
   ) : null;
@@ -1212,6 +1423,13 @@ const ModerationPage: React.FC = () => {
                           setAction(nextAction);
                           setFormError(null);
                           setFeedback(null);
+                          setCommandHistoryPage(1);
+                          if (!nextConfig.requiresDestinationPlayer) {
+                            setSelectedDestinationUserId("");
+                          }
+                          if (!nextConfig.requiresTeamSelection) {
+                            setSelectedTeamName(TEAM_OPTIONS[0]);
+                          }
                           if (nextConfig.requiresLivePlayerSelection && !resolvedSelectedLivePlayer) {
                             setUserIdInput("");
                           }
@@ -1322,14 +1540,64 @@ const ModerationPage: React.FC = () => {
                     </>
                   )}
 
+                  {currentAction.requiresDestinationPlayer && (
+                    <div className="moderation-field">
+                      <label htmlFor="moderation-destination-player">Destination Player</label>
+                      <select
+                        id="moderation-destination-player"
+                        value={selectedDestinationUserId}
+                        onChange={(event) => setSelectedDestinationUserId(event.target.value)}
+                        disabled={
+                          isSubmittingCommand ||
+                          !effectiveServerId ||
+                          destinationPlayers.length === 0
+                        }
+                      >
+                        <option value="">
+                          {effectiveServerId
+                            ? "Select a destination player"
+                            : "Choose a live server first"}
+                        </option>
+                        {destinationPlayers.map((player) => (
+                          <option key={`${player.serverId}:${player.userId}`} value={player.userId}>
+                            {player.displayName} (@{player.username})
+                          </option>
+                        ))}
+                      </select>
+                      <p className="muted moderation-help">
+                        {destinationPlayers.length > 0
+                          ? "Only players on the selected server can be used as teleport destinations."
+                          : "No other live players are currently available on this server."}
+                      </p>
+                    </div>
+                  )}
+
+                  {currentAction.requiresTeamSelection && (
+                    <div className="moderation-field">
+                      <label htmlFor="moderation-team-name">Destination Team</label>
+                      <select
+                        id="moderation-team-name"
+                        value={selectedTeamName}
+                        onChange={(event) => setSelectedTeamName(event.target.value)}
+                        disabled={isSubmittingCommand}
+                      >
+                        {TEAM_OPTIONS.map((teamName) => (
+                          <option key={teamName} value={teamName}>
+                            {teamName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   {currentAction.requiresMessage && (
                     <div className="moderation-field">
-                      <label htmlFor="moderation-message">Announcement Message</label>
+                      <label htmlFor="moderation-message">Banner Message</label>
                       <textarea
                         id="moderation-message"
                         value={message}
                         onChange={(event) => setMessage(event.target.value)}
-                        placeholder="What should players see?"
+                        placeholder="Banner text, or 'off' to clear the banner"
                         disabled={isSubmittingCommand}
                       />
                     </div>
@@ -1428,6 +1696,12 @@ const ModerationPage: React.FC = () => {
                         <span className="pill">{selectedServerLabel}</span>
                       )}
                       {selectedTargetUserId !== null && <span className="pill">User {selectedTargetUserId}</span>}
+                      {resolvedDestinationPlayer && (
+                        <span className="pill">To User {resolvedDestinationPlayer.userId}</span>
+                      )}
+                      {currentAction.requiresTeamSelection && (
+                        <span className="pill">Team {selectedTeamName}</span>
+                      )}
                     </div>
                   </div>
 

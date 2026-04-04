@@ -9,6 +9,10 @@ export type ModerationActionType =
   | "global_announcement"
   | "kick_player"
   | "warn_player"
+  | "respawn_player"
+  | "teleport_player"
+  | "set_team_player"
+  | "jail_player"
   | "temp_ban_player"
   | "perm_ban_player"
   | "unban_player";
@@ -19,6 +23,10 @@ export type ModerationBackendAction =
   | "global_announce"
   | "kick"
   | "warn"
+  | "respawn"
+  | "teleport"
+  | "team"
+  | "jail"
   | "temp_ban"
   | "perm_ban"
   | "unban";
@@ -31,6 +39,10 @@ export const MODERATION_ACTION_TO_BACKEND_ACTION: Record<
   global_announcement: "global_announce",
   kick_player: "kick",
   warn_player: "warn",
+  respawn_player: "respawn",
+  teleport_player: "teleport",
+  set_team_player: "team",
+  jail_player: "jail",
   temp_ban_player: "temp_ban",
   perm_ban_player: "perm_ban",
   unban_player: "unban",
@@ -44,6 +56,10 @@ const BACKEND_ACTION_TO_FRONTEND_ACTION: Record<
   global_announce: "global_announcement",
   kick: "kick_player",
   warn: "warn_player",
+  respawn: "respawn_player",
+  teleport: "teleport_player",
+  team: "set_team_player",
+  jail: "jail_player",
   temp_ban: "temp_ban_player",
   perm_ban: "perm_ban_player",
   unban: "unban_player",
@@ -58,6 +74,10 @@ export type CreateModerationCommandInput = {
   action: ModerationActionType;
   serverId?: string | null;
   userId?: number | null;
+  targetUsername?: string | null;
+  destinationUserId?: number | null;
+  destinationUsername?: string | null;
+  teamName?: string | null;
   reason?: string | null;
   message?: string | null;
   durationMinutes?: number | null;
@@ -83,6 +103,10 @@ export type ModerationCommandRecord = {
   error: string | null;
   durationMinutes: number | null;
   activeBan: boolean | null;
+  payload: Record<string, unknown> | null;
+  destinationUserId: number | null;
+  destinationUsername: string | null;
+  teamName: string | null;
 };
 
 export type ModerationBanRecord = {
@@ -214,6 +238,18 @@ const firstBoolean = (record: Record<string, unknown> | null, ...keys: string[])
   return null;
 };
 
+const firstRecord = (
+  record: Record<string, unknown> | null,
+  ...keys: string[]
+): Record<string, unknown> | null => {
+  if (!record) return null;
+  for (const key of keys) {
+    const value = record[key];
+    if (isRecord(value)) return value;
+  }
+  return null;
+};
+
 const extractList = (data: unknown, keys: string[]): unknown[] => {
   if (Array.isArray(data)) return data;
   const record = isRecord(data) ? data : null;
@@ -296,6 +332,21 @@ const compactPayload = (
   if (typeof input.userId === "number" && Number.isFinite(input.userId)) {
     payload.userId = input.userId;
   }
+  if (typeof input.targetUsername === "string" && input.targetUsername.trim().length > 0) {
+    payload.targetUsername = input.targetUsername.trim();
+  }
+  if (typeof input.destinationUserId === "number" && Number.isFinite(input.destinationUserId)) {
+    payload.destinationUserId = input.destinationUserId;
+  }
+  if (
+    typeof input.destinationUsername === "string" &&
+    input.destinationUsername.trim().length > 0
+  ) {
+    payload.destinationUsername = input.destinationUsername.trim();
+  }
+  if (typeof input.teamName === "string" && input.teamName.trim().length > 0) {
+    payload.teamName = input.teamName.trim();
+  }
   if (typeof input.reason === "string" && input.reason.trim().length > 0) {
     payload.reason = input.reason.trim();
   }
@@ -303,7 +354,7 @@ const compactPayload = (
     payload.message = input.message.trim();
   }
   if (typeof input.durationMinutes === "number" && Number.isFinite(input.durationMinutes)) {
-    payload.durationMinutes = input.durationMinutes;
+    payload.durationSeconds = Math.max(1, Math.round(input.durationMinutes * 60));
   }
 
   return payload;
@@ -315,6 +366,7 @@ const normalizeCommandRecord = (value: unknown, index: number): ModerationComman
   const moderator = isRecord(record?.moderator) ? record.moderator : null;
   const server = isRecord(record?.server) ? record.server : null;
   const ban = isRecord(record?.ban) ? record.ban : null;
+  const payload = firstRecord(record, "payload", "metadata");
   const rawAction = firstString(record, "action", "actionType", "type") ?? "unknown";
   const action =
     rawAction in BACKEND_ACTION_TO_FRONTEND_ACTION
@@ -362,6 +414,16 @@ const normalizeCommandRecord = (value: unknown, index: number): ModerationComman
     activeBan:
       firstBoolean(record, "activeBan") ??
       firstBoolean(ban, "active", "isActive"),
+    payload,
+    destinationUserId:
+      firstNumber(payload, "destinationUserId", "destination_user_id") ??
+      firstNumber(record, "destinationUserId", "destination_user_id"),
+    destinationUsername:
+      firstString(payload, "destinationUsername", "destination_username") ??
+      firstString(record, "destinationUsername", "destination_username"),
+    teamName:
+      firstString(payload, "teamName", "team_name") ??
+      firstString(record, "teamName", "team_name"),
   };
 };
 
