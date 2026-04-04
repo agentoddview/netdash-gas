@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { X, Maximize2, Minimize2 } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useTheme } from "../ThemeContext";
@@ -29,6 +29,7 @@ type MapShellProps = {
   drawerOpen: boolean;
   onCloseDrawer?: () => void;
   drawerContent: React.ReactNode;
+  floatingBottomRight?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -48,10 +49,12 @@ const MapShell: React.FC<MapShellProps> = ({
   drawerOpen,
   onCloseDrawer,
   drawerContent,
+  floatingBottomRight,
   children,
 }) => {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const location = useLocation();
+  const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileDrawerExpanded, setMobileDrawerExpanded] = useState(false);
@@ -136,6 +139,14 @@ const MapShell: React.FC<MapShellProps> = ({
 
             <div className="topRightStack">
               <div className="topRightHud">
+                {!isMobile && showServerSelect && serverSelect ? (
+                  <div className="map-shell-server-select map-shell-card">
+                    <span>Server</span>
+                    <div className="map-shell-server-select-control">
+                      {serverSelect}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="map-shell-card topRightStatCard">
                   <p className="muted small">Players Online</p>
                   <p className="topRightStatValue">{topRightStats.playersOnline}</p>
@@ -189,33 +200,23 @@ const MapShell: React.FC<MapShellProps> = ({
                           className="account-item"
                           onClick={() => {
                             setMenuOpen(false);
-                            navigate("/settings");
+                            navigate("/settings", {
+                              state: { backgroundLocation: location },
+                            });
                           }}
                         >
                           Settings
-                        </button>
-                        <button
-                          className="account-item"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            void logout();
-                          }}
-                        >
-                          Log out
                         </button>
                       </div>
                     ) : null}
                   </div>
                 </div>
               </div>
-
-              {showServerSelect && serverSelect ? (
-                <div className="map-shell-server-select map-shell-card">
-                  <span>Server</span>
-                  <div className="map-shell-server-select-control">{serverSelect}</div>
-                </div>
-              ) : null}
             </div>
+
+            {floatingBottomRight ? (
+              <div className="bottomRightStack">{floatingBottomRight}</div>
+            ) : null}
           </div>
         </div>
       </div>

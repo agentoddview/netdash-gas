@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useGameSlug } from "../GameContext";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL;
 
@@ -12,6 +13,14 @@ export interface PlayerDetail {
   lastSeenAt: string;
   isOnline: boolean;
   hasAccount: boolean;
+  currentSession: {
+    id: number;
+    serverId: string | null;
+    joinedAt: number | null;
+    lastEventAt: number | null;
+    routeCount: number;
+    eventCount: number;
+  } | null;
   currentServer: {
     id: string;
     placeId: number;
@@ -20,8 +29,16 @@ export interface PlayerDetail {
   } | null;
   currentStats: {
     role: string;
+    team?: string | null;
     cash: number;
     miles: number;
+    vehicle?: string | number | null;
+    routeCode?: string | null;
+    currentStop?: string | null;
+    nextStop?: string | null;
+    currentStopIndex?: number;
+    nextStopIndex?: number;
+    routeStopCount?: number;
     position?: { x: number; y: number; z: number } | null;
   } | null;
 }
@@ -32,6 +49,7 @@ export function usePlayerDetail(robloxUserId: string | number | undefined): {
   error: string | null;
   refetch: () => Promise<void>;
 } {
+  const gameSlug = useGameSlug();
   const [data, setData] = useState<PlayerDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +59,11 @@ export function usePlayerDetail(robloxUserId: string | number | undefined): {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`${API_BASE}/players/${id}`, { signal, credentials: "include" });
+        const params = new URLSearchParams({ game: gameSlug });
+        const res = await fetch(`${API_BASE}/players/${id}?${params.toString()}`, {
+          signal,
+          credentials: "include",
+        });
         if (!res.ok) {
           const text = await res.text();
           throw new Error(text || `Request failed with status ${res.status}`);
@@ -59,7 +81,7 @@ export function usePlayerDetail(robloxUserId: string | number | undefined): {
         setLoading(false);
       }
     },
-    []
+    [gameSlug]
   );
 
   useEffect(() => {

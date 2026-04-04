@@ -12,6 +12,8 @@ export type RouteRunPoint = {
 
 export type RouteRunSummary = {
   id: string;
+  game_slug?: string | null;
+  session_id?: number | null;
   route_code: string | null;
   vehicle: string | null;
   started_at: string | null;
@@ -139,7 +141,7 @@ const parsePoints = (value: unknown): RouteRunPoint[] => {
   return value.map(parsePoint).filter((point): point is RouteRunPoint => point !== null);
 };
 
-const parseRunLike = (value: unknown): RouteRunDetail | null => {
+export const parseRouteRunLike = (value: unknown): RouteRunDetail | null => {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const idRaw = row.id ?? row.runId ?? row.run_id;
@@ -151,6 +153,8 @@ const parseRunLike = (value: unknown): RouteRunDetail | null => {
 
   return {
     id,
+    game_slug: toNullableString(row.game_slug ?? row.gameSlug),
+    session_id: toFiniteNumber(row.session_id ?? row.sessionId),
     route_code: toNullableString(row.route_code ?? row.routeCode),
     vehicle: toNullableString(row.vehicle),
     started_at: toNullableString(row.started_at ?? row.startedAt),
@@ -170,7 +174,7 @@ const parseCurrentRunResponse = (value: unknown): RouteRunDetail | null => {
   if (value && typeof value === "object") {
     const row = value as Record<string, unknown>;
     if (row.run) {
-      const nested = parseRunLike(row.run);
+      const nested = parseRouteRunLike(row.run);
       if (nested) {
         if (!nested.points.length) {
           nested.points = parsePoints(row.points ?? row.track_points);
@@ -178,7 +182,7 @@ const parseCurrentRunResponse = (value: unknown): RouteRunDetail | null => {
         return nested;
       }
     }
-    const direct = parseRunLike(row);
+    const direct = parseRouteRunLike(row);
     if (direct) return direct;
   }
   return null;
@@ -193,10 +197,12 @@ const parseRouteRunsList = (value: unknown): RouteRunSummary[] => {
       : [];
   if (!Array.isArray(list)) return [];
   return list
-    .map((entry) => parseRunLike(entry))
+    .map((entry) => parseRouteRunLike(entry))
     .filter((run): run is RouteRunDetail => run !== null)
     .map((run) => ({
       id: run.id,
+      game_slug: run.game_slug ?? null,
+      session_id: run.session_id ?? null,
       route_code: run.route_code,
       vehicle: run.vehicle,
       started_at: run.started_at,
@@ -286,9 +292,11 @@ export const resolveCurrentRunSelection = (
 
 export const getCurrentRouteRun = async (
   serverId: string,
-  userId: number
+  userId: number,
+  gameSlug?: string
 ): Promise<RouteRunDetail | null> => {
   const params = new URLSearchParams({ serverId });
+  if (gameSlug) params.set("game", gameSlug);
   const url = `${API_BASE}/players/${userId}/route-run/current?${params.toString()}`;
   const data = await fetchJson<unknown>(url);
   return parseCurrentRunResponse(data);
@@ -297,12 +305,14 @@ export const getCurrentRouteRun = async (
 export const getRouteRuns = async (
   serverId: string,
   userId: number,
-  hours = 24
+  hours = 24,
+  gameSlug?: string
 ): Promise<RouteRunSummary[]> => {
   const params = new URLSearchParams({
     serverId,
     hours: String(hours),
   });
+  if (gameSlug) params.set("game", gameSlug);
   const url = `${API_BASE}/players/${userId}/route-runs?${params.toString()}`;
   const data = await fetchJson<unknown>(url);
   return parseRouteRunsList(data);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useGameSlug } from "../GameContext";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_URL;
 
@@ -13,6 +14,15 @@ export interface PlayerSummary {
   isOnline: boolean;
   currentServerId: string | null;
   currentRole: string | null;
+  currentTeam?: string | null;
+  currentVehicle?: string | number | null;
+  currentBus?: string | null;
+  currentRouteCode?: string | null;
+  currentStop?: string | null;
+  nextStop?: string | null;
+  currentStopIndex?: number;
+  nextStopIndex?: number;
+  routeStopCount?: number;
   hasAccount: boolean;
 }
 
@@ -22,6 +32,7 @@ export function usePlayersSearch(query: string): {
   error: string | null;
   refetch: () => Promise<void>;
 } {
+  const gameSlug = useGameSlug();
   const [data, setData] = useState<PlayerSummary[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,9 +41,12 @@ export function usePlayersSearch(query: string): {
     async (q: string, signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
-      const params = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+      const params = new URLSearchParams({ game: gameSlug });
+      if (q.trim()) {
+        params.set("q", q.trim());
+      }
       try {
-        const res = await fetch(`${API_BASE}/players/search${params}`, {
+        const res = await fetch(`${API_BASE}/players/search?${params.toString()}`, {
           signal,
           credentials: "include",
         });
@@ -57,7 +71,7 @@ export function usePlayersSearch(query: string): {
         setLoading(false);
       }
     },
-    []
+    [gameSlug]
   );
 
   useEffect(() => {

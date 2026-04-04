@@ -6,9 +6,11 @@ import { useTheme } from "../ThemeContext";
 import { shouldIncludeRunInRouteRunsList } from "../api/routeRuns";
 import { useAvatar } from "../hooks/useAvatar";
 import { useRouteRuns } from "../hooks/useRouteRuns";
+import { buildRouteProgressFromLiveData } from "../routeProgress/routeProgress";
 import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
 import { nameColorForPlayer } from "../utils/nameColor";
 import { Avatar } from "./Avatar";
+import RouteProgressRing from "./RouteProgressRing";
 import "./LivePlayerMenu.css";
 
 export type LivePlayerMenuProps = {
@@ -120,6 +122,15 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   const busWatermarkLabel = busValue === "N/A" ? "Unknown Bus" : busValue;
   const roleValue = hasValue(player?.team) ? player?.team?.trim() : hasValue(player?.role) ? player?.role?.trim() : "N/A";
   const rankValue = hasValue(player?.rank) ? player?.rank?.trim() : "N/A";
+  const routeProgressSnapshot = useMemo(
+    () =>
+      buildRouteProgressFromLiveData({
+        orderedStops: player?.orderedRouteStops ?? null,
+        currentStop: player?.currentStopCode ?? null,
+        nextStop: player?.nextStop ?? null,
+      }),
+    [player?.currentStopCode, player?.nextStop, player?.orderedRouteStops]
+  );
   const mapXPercent = formatMapPercent(player?.position?.mapX);
   const mapYPercent = formatMapPercent(player?.position?.mapY);
   const worldXValue = formatCoord(player?.position?.worldX, 1);
@@ -235,25 +246,37 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
             </div>
 
             <section className="live-player-menu__hero">
-              <div className="live-player-menu__profile">
-                <Avatar
-                  src={avatarUrl}
-                  alt={`${player.username} avatar`}
-                  className={`live-player-menu__avatar${avatarLoading ? " live-player-menu__avatar--loading" : ""}`}
-                />
-                <div className="live-player-menu__name-wrap">
-                  <Link to={profilePath} className="live-player-menu__name-link" style={profileNameColor ? { color: profileNameColor } : undefined}>
-                    {player.displayName || player.username}
-                  </Link>
-                  <Link to={profilePath} className="live-player-menu__username-link">
-                    @{player.username}
-                  </Link>
+              <div className="live-player-menu__hero-top">
+                <div className="live-player-menu__hero-copy">
+                  <div className="live-player-menu__profile">
+                    <Avatar
+                      src={avatarUrl}
+                      alt={`${player.username} avatar`}
+                      className={`live-player-menu__avatar${avatarLoading ? " live-player-menu__avatar--loading" : ""}`}
+                    />
+                    <div className="live-player-menu__name-wrap">
+                      <Link to={profilePath} className="live-player-menu__name-link" style={profileNameColor ? { color: profileNameColor } : undefined}>
+                        {player.displayName || player.username}
+                      </Link>
+                      <Link to={profilePath} className="live-player-menu__username-link">
+                        @{player.username}
+                      </Link>
+                    </div>
+                  </div>
+                  <div className="live-player-menu__badges">
+                    <span className="live-player-menu__badge">Server {serverLabel || serverId || "N/A"}</span>
+                    <span className="live-player-menu__badge">Current Stop: {stopCodeValue}</span>
+                    <span className="live-player-menu__badge">Next: {nextStopValue}</span>
+                  </div>
                 </div>
-              </div>
-              <div className="live-player-menu__badges">
-                <span className="live-player-menu__badge">Server {serverLabel || serverId || "N/A"}</span>
-                <span className="live-player-menu__badge">Current Stop: {stopCodeValue}</span>
-                <span className="live-player-menu__badge">Next: {nextStopValue}</span>
+                <div className="live-player-menu__progress">
+                  <RouteProgressRing
+                    snapshot={routeProgressSnapshot}
+                    size={82}
+                    strokeWidth={9}
+                    label="Route completion"
+                  />
+                </div>
               </div>
             </section>
 

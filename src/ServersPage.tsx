@@ -4,9 +4,15 @@ import { useNavigate } from "react-router-dom";
 import { globalStyles, shortenServerId, getJoinUrl } from "./dashboard";
 import type { Server, Player, GameState } from "./dashboard";
 import AppShell from "./components/AppShell";
+import { Avatar } from "./components/Avatar";
+import CompactProgressRow from "./components/CompactProgressRow";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useAuth } from "./AuthGate";
+import { useDashboardPreferences } from "./DashboardPreferencesContext";
 import { useGameSlug } from "./GameContext";
+import { useAvatar } from "./hooks/useAvatar";
+import { buildRouteProgressFromLiveData } from "./routeProgress/routeProgress";
+import { nameColorForPlayer } from "./utils/nameColor";
 
 type RoleRowProps = {
   label: string;
@@ -26,6 +32,42 @@ const RoleRow: React.FC<RoleRowProps> = ({ label, count, color }) => {
   );
 };
 
+const ServerPlayerCompactRow: React.FC<{
+  player: Player;
+  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+}> = ({ player, onClick }) => {
+  const { avatarUrl } = useAvatar(player.userId);
+  const displayName = player.displayName || player.username;
+  const nameColor = nameColorForPlayer({
+    groupRank: player.rank ? Number(player.rank) : undefined,
+    role: player.role,
+  });
+  const snapshot = useMemo(
+    () =>
+      buildRouteProgressFromLiveData({
+        orderedStops: player.orderedRouteStops ?? null,
+        currentStop: player.currentStopCode ?? null,
+        nextStop: player.nextStop ?? null,
+      }),
+    [player.currentStopCode, player.nextStop, player.orderedRouteStops]
+  );
+
+  return (
+    <CompactProgressRow
+      avatar={<Avatar src={avatarUrl ?? ""} alt={`${displayName} avatar`} className="avatar" />}
+      primary={displayName}
+      secondary={
+        <span style={nameColor ? { color: nameColor } : undefined}>@{player.username}</span>
+      }
+      tertiary={player.team || player.role || "No team"}
+      routeLabel={player.routeCode ?? "N/A"}
+      contextLabel={player.currentStopCode ?? player.nextStop ?? "No stop data"}
+      snapshot={snapshot}
+      onClick={onClick}
+    />
+  );
+};
+
 const ServersPage: React.FC = () => {
   const [servers, setServers] = useState<Server[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +75,7 @@ const ServersPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { compactServers } = useDashboardPreferences();
   const gameSlug = useGameSlug();
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -158,12 +201,27 @@ const ServersPage: React.FC = () => {
                     </div>
                   </div>
                   {hasRoles ? (
-                    <div className="role-rows">
-                      <RoleRow label="Bus Operators" count={busOperatorsCount} color="#facc15" />
-                      <RoleRow label="Transit Police" count={transitPoliceCount} color="#00A8FF" />
-                      <RoleRow label="Passengers" count={passengersCount} color="#ffffff" />
-                      <RoleRow label="Choosing" count={choosingCount} color="#9ca3af" />
-                    </div>
+                    compactServers ? (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        {(server.players || []).map((player) => (
+                          <ServerPlayerCompactRow
+                            key={`${server.serverId}-${player.userId}`}
+                            player={player}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(`/players/${player.userId}`);
+                            }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="role-rows">
+                        <RoleRow label="Bus Operators" count={busOperatorsCount} color="#facc15" />
+                        <RoleRow label="Transit Police" count={transitPoliceCount} color="#00A8FF" />
+                        <RoleRow label="Passengers" count={passengersCount} color="#ffffff" />
+                        <RoleRow label="Choosing" count={choosingCount} color="#9ca3af" />
+                      </div>
+                    )
                   ) : (
                     <p className="muted">None of the players on this server have joined a role yet.</p>
                   )}
@@ -184,4 +242,3 @@ const ServersPage: React.FC = () => {
 };
 
 export default ServersPage;
-

@@ -280,6 +280,17 @@
   pointer-events: none;
 }
 
+.bottomRightStack {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 35;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
 .topRightHud {
   width: auto;
   max-width: 100%;
@@ -599,6 +610,12 @@
     pointer-events: auto;
     gap: 10px;
   }
+
+  .bottomRightStack {
+    position: static;
+    justify-content: flex-start;
+    pointer-events: auto;
+  }
 }
 
 /* Expand button hidden by default (desktop) */
@@ -707,6 +724,16 @@
     align-items: center;
     gap: 6px;
     pointer-events: auto;
+  }
+
+  .bottomRightStack {
+    position: fixed;
+    right: 8px;
+    left: 8px;
+    bottom: 64px;
+    justify-content: flex-end;
+    z-index: 34;
+    pointer-events: none;
   }
 
   /* Hide stat cards — not useful on mobile */
@@ -934,6 +961,10 @@
   }
 
   .map-shell--mobile-fullscreen .map-shell-content-grid {
+    display: none;
+  }
+
+  .map-shell--mobile-fullscreen .bottomRightStack {
     display: none;
   }
 

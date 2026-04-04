@@ -2,9 +2,12 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { Avatar } from "./components/Avatar";
+import CompactProgressRow from "./components/CompactProgressRow";
+import { useDashboardPreferences } from "./DashboardPreferencesContext";
 import { globalStyles } from "./dashboard";
 import { usePlayersSearch, type PlayerSummary } from "./hooks/usePlayersSearch";
 import { useAvatar } from "./hooks/useAvatar";
+import { buildRouteProgressFromCounts } from "./routeProgress/routeProgress";
 import { groupRankLabel, nameColorForPlayer } from "./utils/nameColor";
 
 const formatPlayTime = (totalSeconds: number) => {
@@ -24,15 +27,57 @@ const formatDate = (value: string | null) => {
 
 type PlayerListItemProps = {
   player: PlayerSummary;
+  compact: boolean;
   onClick: () => void;
 };
 
-const PlayerListItem: React.FC<PlayerListItemProps> = ({ player, onClick }) => {
+const PlayerListItem: React.FC<PlayerListItemProps> = ({ player, compact, onClick }) => {
   const { avatarUrl } = useAvatar(player.robloxUserId);
   const color = nameColorForPlayer({ groupRank: player.groupRank, role: player.currentRole });
   const onlineChip = player.isOnline
     ? `Online - ${player.currentServerId ?? "-"}`
     : `Offline - Last seen ${formatDate(player.lastSeenAt)}`;
+  const progressSnapshot = useMemo(
+    () =>
+      player.isOnline
+        ? buildRouteProgressFromCounts({
+            totalStops: player.routeStopCount ?? null,
+            currentStopIndex: player.currentStopIndex ?? null,
+          })
+        : buildRouteProgressFromCounts({ totalStops: 0 }),
+    [player.currentStopIndex, player.isOnline, player.routeStopCount]
+  );
+
+  if (compact) {
+    return (
+      <CompactProgressRow
+        avatar={
+          <Avatar
+            src={avatarUrl ?? ""}
+            alt={`${player.displayName} avatar`}
+            className="avatar"
+          />
+        }
+        primary={player.displayName}
+        secondary={groupRankLabel(player.groupRank)}
+        tertiary={
+          <span className="username-link" style={color ? { color } : undefined}>
+            @{player.username}
+          </span>
+        }
+        routeLabel={player.currentRouteCode ?? (player.isOnline ? "No route" : "Offline")}
+        contextLabel={
+          player.isOnline
+            ? player.currentServerId
+              ? `Server ${player.currentServerId}`
+              : "Online now"
+            : `Last seen ${formatDate(player.lastSeenAt)}`
+        }
+        snapshot={progressSnapshot}
+        onClick={onClick}
+      />
+    );
+  }
 
   return (
     <div
@@ -88,6 +133,7 @@ const PlayersPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { data, loading, error } = usePlayersSearch(search);
+  const { compactPlayers } = useDashboardPreferences();
 
   const players = useMemo(() => data ?? [], [data]);
 
@@ -117,7 +163,7 @@ const PlayersPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <button aria-label="Search">dY"?</button>
+          <button aria-label="Search">Search</button>
         </div>
 
         {loading && <p className="muted">Loading players...</p>}
@@ -133,6 +179,7 @@ const PlayersPage: React.FC = () => {
               <PlayerListItem
                 key={player.robloxUserId}
                 player={player}
+                compact={compactPlayers}
                 onClick={() => navigate(`/players/${player.robloxUserId}`)}
               />
             ))}

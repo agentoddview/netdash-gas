@@ -5,16 +5,18 @@ export interface GameConfig {
   displayName: string;
   worldBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   mapImagePath: string;
+  routePathAssetPath: string;
   hasStops: boolean;
   hasBusImages: boolean;
 }
 
-const GAME_CONFIGS: Record<string, GameConfig> = {
+export const GAME_CONFIGS: Record<string, GameConfig> = {
   bbs: {
     slug: "bbs",
     displayName: "Boston Bus Simulator",
     worldBounds: { minX: -24766.801, maxX: 14222.68, minZ: -9298.818, maxZ: 14650.899 },
     mapImagePath: "map/generated",
+    routePathAssetPath: "RoutePaths",
     hasStops: true,
     hasBusImages: true,
   },
@@ -60,4 +62,12 @@ export function useGame() {
 
 export function useGameSlug(): string {
   return useGame().currentGame;
+}
+
+export function getGameConfigBySlug(slug: string): GameConfig {
+  return GAME_CONFIGS[slug] || GAME_CONFIGS.bbs;
+}
+
+export function getGameWorldBounds(slug: string) {
+  return getGameConfigBySlug(slug).worldBounds;
 }

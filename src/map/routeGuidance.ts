@@ -3,8 +3,8 @@ import {
   worldToMapXY,
   type MapExtent,
   type WorldToMapLinear,
+  type WorldBounds,
 } from "./coords";
-import { WORLD_BOUNDS } from "./worldBounds";
 
 export type RoutePathPointNormalized = {
   mapX: number;
@@ -46,9 +46,11 @@ type CachedParsedRoutePath = {
 type RouteGuidanceLoadOptions = {
   extent?: MapExtent | null;
   linear?: WorldToMapLinear | null;
+  fallbackBounds?: WorldBounds | null;
+  routePathAssetPath?: string | null;
 };
 
-const routePathModules = import.meta.glob("../assets/RoutePaths/*.json", {
+const routePathModules = import.meta.glob("../assets/*/*.json", {
   eager: true,
 }) as Record<string, unknown>;
 
@@ -77,13 +79,19 @@ const extractModulePayload = (moduleValue: unknown): unknown => {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const resolveRoutePathModuleKey = (routeCode: string): string | null => {
+const resolveRoutePathModuleKey = (
+  routeCode: string,
+  routePathAssetPath?: string | null
+): string | null => {
   const normalizedRouteCode = normalizeRouteCode(routeCode);
   if (!normalizedRouteCode) return null;
   const escapedRouteCode = escapeRegExp(normalizedRouteCode);
   const wordRegex = new RegExp(`(^|[^0-9A-Za-z])${escapedRouteCode}([^0-9A-Za-z]|$)`, "i");
   const exactUnderscoreRegex = new RegExp(`_${escapedRouteCode}_`, "i");
-  const candidateKeys = Object.keys(routePathModules);
+  const candidateKeys = Object.keys(routePathModules).filter((key) => {
+    if (!routePathAssetPath) return true;
+    return key.includes(`/${routePathAssetPath}/`);
+  });
   const scored = candidateKeys
     .map((key) => {
       const fileName = key.split("/").pop() ?? key;
@@ -186,13 +194,20 @@ const dedupeSequential = (points: RouteGuidanceResolvedPoint[]): RouteGuidanceRe
   return deduped;
 };
 
-const resolveParsedRoute = (routeCode: string): CachedParsedRoutePath | null => {
+const resolveParsedRoute = (
+  routeCode: string,
+  routePathAssetPath?: string | null
+): CachedParsedRoutePath | null => {
   const normalizedRouteCode = normalizeRouteCode(routeCode);
   if (!normalizedRouteCode) return null;
-  const cached = parsedRouteCache.get(normalizedRouteCode);
+  const cacheKey = `${routePathAssetPath || "default"}:${normalizedRouteCode}`;
+  const cached = parsedRouteCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
-  const moduleKey = resolveRoutePathModuleKey(normalizedRouteCode);
+  const moduleKey = resolveRoutePathModuleKey(
+    normalizedRouteCode,
+    routePathAssetPath
+  );
   if (!moduleKey) {
     if (import.meta.env.DEV && !warnedMissingRouteCodes.has(normalizedRouteCode)) {
       warnedMissingRouteCodes.add(normalizedRouteCode);
@@ -200,7 +215,7 @@ const resolveParsedRoute = (routeCode: string): CachedParsedRoutePath | null => 
         routeCode: normalizedRouteCode,
       });
     }
-    parsedRouteCache.set(normalizedRouteCode, null);
+    parsedRouteCache.set(cacheKey, null);
     return null;
   }
 
@@ -218,7 +233,7 @@ const resolveParsedRoute = (routeCode: string): CachedParsedRoutePath | null => 
         pointCount: parsedPoints.length,
       });
     }
-    parsedRouteCache.set(normalizedRouteCode, null);
+    parsedRouteCache.set(cacheKey, null);
     return null;
   }
 
@@ -227,7 +242,7 @@ const resolveParsedRoute = (routeCode: string): CachedParsedRoutePath | null => 
     sourcePath: moduleKey,
     points: parsedPoints,
   };
-  parsedRouteCache.set(normalizedRouteCode, resolved);
+  parsedRouteCache.set(cacheKey, resolved);
   return resolved;
 };
 
@@ -246,13 +261,14 @@ const toResolvedPoint = (
   const extent = options.extent ?? null;
   if (!extent) return null;
   const linear = options.linear ?? null;
+  const fallbackBounds = options.fallbackBounds ?? undefined;
 
   if (point.kind === "normalized") {
     if (!isValidMapXY(point.mapX, point.mapY)) return null;
     const lngLat = worldToLngLat(
       { x: point.mapX, z: point.mapY },
       extent,
-      { linear, fallbackBounds: WORLD_BOUNDS }
+      { linear, fallbackBounds }
     );
     if (!lngLat || !isValidLngLat(lngLat[0], lngLat[1])) return null;
     return {
@@ -263,12 +279,12 @@ const toResolvedPoint = (
 
   const mapXY = worldToMapXY(
     { x: point.worldX, z: point.worldZ },
-    { linear, fallbackBounds: WORLD_BOUNDS }
+    { linear, fallbackBounds }
   );
   const lngLat = worldToLngLat(
     { x: point.worldX, z: point.worldZ },
     extent,
-    { linear, fallbackBounds: WORLD_BOUNDS }
+    { linear, fallbackBounds }
   );
   if (!mapXY || !lngLat || !isValidLngLat(lngLat[0], lngLat[1])) return null;
   return {
@@ -281,7 +297,7 @@ export const loadRouteGuidancePath = async (
   routeCode: string,
   options: RouteGuidanceLoadOptions = {}
 ): Promise<LoadedRouteGuidancePath | null> => {
-  const parsed = resolveParsedRoute(routeCode);
+  const parsed = resolveParsedRoute(routeCode, options.routePathAssetPath);
   if (!parsed) return null;
 
   const resolvedPoints = dedupeSequential(

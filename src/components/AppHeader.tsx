@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useAuth } from "../AuthGate";
 import { useGame } from "../GameContext";
@@ -14,10 +14,11 @@ export type AppHeaderProps = {
 };
 
 const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, liveLabel = "Live", title }) => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { currentGame, setCurrentGame, availableGames } = useGame();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -133,19 +134,12 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
                 className="account-item"
                 onClick={() => {
                   setOpen(false);
-                  navigate("/settings");
+                  navigate("/settings", {
+                    state: { backgroundLocation: location },
+                  });
                 }}
               >
                 Settings
-              </button>
-              <button
-                className="account-item"
-                onClick={() => {
-                  setOpen(false);
-                  logout();
-                }}
-              >
-                Log out
               </button>
             </div>
           )}
@@ -218,7 +212,13 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
         <button className="account-item" onClick={() => { setMobileMenuOpen(false); toggleTheme(); }}>
           {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         </button>
-        <button className="account-item" onClick={() => navTo("/settings")}>
+        <button
+          className="account-item"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            navigate("/settings", { state: { backgroundLocation: location } });
+          }}
+        >
           Settings
         </button>
         {(user?.permissions.administration ?? 0) >= 6 && (
@@ -226,9 +226,6 @@ const AppHeader: React.FC<AppHeaderProps> = ({ activeTab, showLiveDot = false, l
             Account Admin
           </button>
         )}
-        <button className="account-item" onClick={() => { setMobileMenuOpen(false); logout(); }}>
-          Log out
-        </button>
       </div>
     </header>
   );

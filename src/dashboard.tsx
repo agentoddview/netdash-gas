@@ -5,6 +5,7 @@ import { useAuth, type AuthUser } from "./AuthGate";
 import LiveMap, { type StopOverlayContext } from "./LiveMap";
 import PlayerRowItem from "./PlayerRow";
 import MapShell from "./components/MapShell";
+import LiveNotificationsPanel from "./components/LiveNotificationsPanel";
 import PanelModeRow, { type PanelMode } from "./components/PanelModeRow";
 import LivePlayerMenu from "./components/LivePlayerMenu";
 import LiveBusMenu from "./components/LiveBusMenu";
@@ -604,6 +605,9 @@ const DashboardPage: React.FC = () => {
       }
       panelModeRow={<PanelModeRow mode={panelMode} setMode={setPanelMode} />}
       drawerOpen
+      floatingBottomRight={
+        currentServerId ? <LiveNotificationsPanel serverId={currentServerId} /> : null
+      }
       serverSelect={
         <select
           id="map-shell-main-server"

@@ -45,7 +45,7 @@ import {
   loadRouteGuidancePath,
   type RouteGuidanceResolvedPoint,
 } from "./routeGuidance";
-import { WORLD_BOUNDS } from "./worldBounds";
+import { useGame } from "../GameContext";
 
 export type LiveMapPlayer = {
   userId: number;
@@ -156,13 +156,8 @@ const withMapVersion = (url: string) => {
   const joiner = url.includes("?") ? "&" : "?";
   return `${url}${joiner}v=${encodeURIComponent(MAP_ASSET_VERSION)}`;
 };
-// TODO: When adding a second game, read mapImagePath from GameContext's
-// gameConfig and use it here instead of hardcoded "map/generated".
-// Example: const { gameConfig } = useGame();
-//          withBase(`${gameConfig.mapImagePath}/base_low.png`)
-const MAP_IMAGE_URL = withMapVersion(withBase("map/generated/base_low.png"));
-const MAP_IMAGE_MID_URL = withMapVersion(withBase("map/generated/base_mid.png"));
-const MAP_IMAGE_HI_URL = (id: string) => withMapVersion(withBase(`map/generated/base_hi_${id}.png`));
+const buildMapImageUrl = (basePath: string, filename: string) =>
+  withMapVersion(withBase(`${basePath}/${filename}`));
 const FALLBACK_IMAGE_SIZE = { w: 15469, h: 9504 };
 const HALF_WIDTH_LNG = 0.05;
 const DEG2RAD = Math.PI / 180;
@@ -543,9 +538,9 @@ function computeAspectCorrectImageCoords(opts: {
   };
 }
 
-const loadMapExtent = async (): Promise<ExtentInfo> => {
+const loadMapExtent = async (mapImageUrl: string): Promise<ExtentInfo> => {
   const img = new Image();
-  img.src = MAP_IMAGE_URL;
+  img.src = mapImageUrl;
   try {
     await img.decode();
   } catch {
@@ -661,7 +656,17 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
   defaultViewRef,
   boundsRef,
 }) => {
+  const { gameConfig } = useGame();
   const { theme } = useTheme();
+  const mapImageUrls = useMemo(
+    () => ({
+      low: buildMapImageUrl(gameConfig.mapImagePath, "base_low.png"),
+      mid: buildMapImageUrl(gameConfig.mapImagePath, "base_mid.png"),
+      high: (id: string) =>
+        buildMapImageUrl(gameConfig.mapImagePath, `base_hi_${id}.png`),
+    }),
+    [gameConfig.mapImagePath]
+  );
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const internalMapRef = useRef<MapLibreMap | null>(null);
   const mapRef = externalMapRef ?? internalMapRef;
@@ -923,7 +928,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    loadMapExtent()
+    loadMapExtent(mapImageUrls.low)
       .then((next) => {
         if (cancelled) return;
         setExtent(next.extent);
@@ -945,7 +950,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mapImageUrls.low, startEnsureInitialFit]);
 
   useEffect(() => {
     selectedUserIdRef.current = selectedUserId;
@@ -1027,7 +1032,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     activeRunCurrentStopRaw ??
     (guidanceViewingMode === "current" ? selectedPlayerCurrentStop : null);
   const allowRouteClearing =
-    guidanceViewingMode !== "none" &&
+    guidanceViewingMode === "current" &&
     isRoutedRouteCode(guidanceRouteCode) &&
     !isStopUnknown(guidanceCurrentStop);
   const selectedPlayerOrderedStops = useMemo(() => {
@@ -1164,17 +1169,19 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       if (!extent) return null;
       return worldToLngLat(point, extent, {
         linear: worldToMapLinear,
+        fallbackBounds: gameConfig.worldBounds,
       });
     },
-    [extent, worldToMapLinear]
+    [extent, gameConfig.worldBounds, worldToMapLinear]
   );
 
   const worldPointToMapXY = useCallback(
     (point: { x: number; z: number }): [number, number] | null =>
       worldToMapXY(point, {
         linear: worldToMapLinear,
+        fallbackBounds: gameConfig.worldBounds,
       }),
-    [worldToMapLinear]
+    [gameConfig.worldBounds, worldToMapLinear]
   );
   const routeStopColorByKey = useMemo(() => {
     const next = new Map<string, StopColor>();
@@ -1207,11 +1214,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const shouldUseRunPointFallback =
       viewingPastRun &&
       orderedStops.length > 0 &&
-      !liveProgress.isDeadheading &&
-      (liveProgress.currentStopIndex < 0 ||
-        (typeof nextStopRaw === "string" &&
-          nextStopRaw.trim().length > 0 &&
-          liveProgress.nextStopIndex < 0));
+      !liveProgress.isDeadheading;
 
     if (shouldUseRunPointFallback) {
       const routeStopCoords: Array<[number, number] | null> = orderedStops.map((stopName) => {
@@ -2000,11 +2003,13 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     }
 
     let cancelled = false;
-    void (async () => {
-      const loadedGuidancePath = await loadRouteGuidancePath(routeCode, {
-        extent,
-        linear: worldToMapLinear,
-      });
+      void (async () => {
+        const loadedGuidancePath = await loadRouteGuidancePath(routeCode, {
+          extent,
+          linear: worldToMapLinear,
+          fallbackBounds: gameConfig.worldBounds,
+          routePathAssetPath: gameConfig.routePathAssetPath,
+        });
       if (cancelled) return;
       if (nextToken !== routeGuidanceLoadTokenRef.current) {
         if (import.meta.env.DEV) {
@@ -2808,7 +2813,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
     const toStopLngLat = (point: { x: number; z: number }) =>
       worldToLngLat(point, extent, {
         linear: null,
-        fallbackBounds: WORLD_BOUNDS,
+        fallbackBounds: gameConfig.worldBounds,
       });
     const built = buildStopsGeoJson(toStopLngLat);
     const sampledStopConversions = stopsWorld.slice(0, 10).map((stop) => ({
@@ -2892,7 +2897,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
       extent,
       {
         linear: null,
-        fallbackBounds: WORLD_BOUNDS,
+        fallbackBounds: gameConfig.worldBounds,
       }
     );
     if (!stopLngLat) return;
@@ -2946,7 +2951,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
           : null,
       transform: {
         linear: null,
-        fallbackBounds: WORLD_BOUNDS,
+        fallbackBounds: gameConfig.worldBounds,
       },
       worldToMapLinearPresent: worldToMapLinear !== null,
       mapBounds: extent,
@@ -3030,7 +3035,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         extent,
         {
           linear: null,
-          fallbackBounds: WORLD_BOUNDS,
+          fallbackBounds: gameConfig.worldBounds,
         }
       );
     },
@@ -3530,7 +3535,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
       map.addSource("base-low", {
         type: "image",
-        url: MAP_IMAGE_URL,
+        url: mapImageUrls.low,
         coordinates: getImageCoords(extent),
       });
       map.addLayer({
@@ -3543,7 +3548,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
 
       map.addSource("base-mid", {
         type: "image",
-        url: MAP_IMAGE_MID_URL,
+        url: mapImageUrls.mid,
         coordinates: getImageCoords(extent),
       });
       map.addLayer({
@@ -3569,7 +3574,7 @@ const LiveMapMaplibre: React.FC<LiveMapMaplibreProps> = ({
         hiSources.forEach((source) => {
           map.addSource(`base-hi-${source.id}`, {
             type: "image",
-            url: MAP_IMAGE_HI_URL(source.id),
+            url: mapImageUrls.high(source.id),
             coordinates: getImageCoords(source.extent),
           });
           map.addLayer({
