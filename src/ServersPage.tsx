@@ -77,7 +77,7 @@ const ServersPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { compactLists, detailedServerView } = useDashboardPreferences();
+  const { detailedServerView } = useDashboardPreferences();
   const gameSlug = useGameSlug();
   const canModerateServers = !!user?.permissions?.canModerate;
   const [modServerId, setModServerId] = useState<string | null>(null);
@@ -209,7 +209,7 @@ const ServersPage: React.FC = () => {
                     </div>
                   </div>
                   {hasRoles ? (
-                    !detailedServerView ? (
+                    detailedServerView ? (
                       <div style={{ display: "grid", gap: 10 }}>
                         {(server.players || []).map((player) => (
                           <ServerPlayerCompactRow
@@ -233,20 +233,6 @@ const ServersPage: React.FC = () => {
                   ) : (
                     <p className="muted">None of the players on this server have joined a role yet.</p>
                   )}
-                  {hasRoles && detailedServerView && compactLists ? (
-                    <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
-                      {(server.players || []).map((player) => (
-                        <ServerPlayerCompactRow
-                          key={`${server.serverId}-${player.userId}`}
-                          player={player}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            navigate(`/players/${player.userId}`);
-                          }}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
                 </div>
               );
             })}

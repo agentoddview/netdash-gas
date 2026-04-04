@@ -15,6 +15,7 @@ import { useCurrentRouteRun } from "./hooks/useCurrentRouteRun";
 import { useRouteRun } from "./hooks/useRouteRun";
 import { resolveCurrentRunSelection } from "./api/routeRuns";
 import { nameColorForPlayer } from "./utils/nameColor";
+import { useDashboardPreferences } from "./DashboardPreferencesContext";
 import { formatRelativeTime } from "./utils/relativeTime";
 import ServerModerationModal from "./components/ServerModerationModal";
 import { useGameSlug } from "./GameContext";
@@ -167,6 +168,7 @@ const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout, unlinkDiscord, unlinkRoblox } = useAuth();
+  const { compactLists } = useDashboardPreferences();
   const gameSlug = useGameSlug();
   const routeState = (location.state as DashboardRouteState | null) ?? null;
   const initialSelection = routeState?.dashboardSelection ?? null;
@@ -736,6 +738,7 @@ const DashboardPage: React.FC = () => {
                               serverId={server.serverId}
                               selected={selectedPlayerId === player.userId}
                               profileLinkDisabled
+                              compact={compactLists}
                               onSelect={() => {
                                 handleSelectServer(server.serverId);
                                 handleSelectPlayerFromRow(player.userId, server.serverId);

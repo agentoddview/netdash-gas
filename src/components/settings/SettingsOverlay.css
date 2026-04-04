@@ -34,7 +34,7 @@
 .settings-overlay__panel {
   position: relative;
   width: min(1100px, 100%);
-  min-height: min(720px, calc(100vh - 48px));
+  height: min(820px, calc(100vh - 48px));
   max-height: min(92vh, 900px);
   display: flex;
   flex-direction: column;
@@ -520,7 +520,7 @@
   }
 
   .settings-overlay__panel {
-    min-height: 0;
+    height: min(92vh, 820px);
     padding: 14px;
     max-height: 92vh;
   }

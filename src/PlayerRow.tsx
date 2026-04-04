@@ -6,6 +6,8 @@ import { ModActionButton } from "./components/moderation/ModActionButton";
 import { nameColorForPlayer } from "./utils/nameColor";
 import { Avatar } from "./components/Avatar";
 import PlayerStats from "./components/PlayerStats";
+import CompactProgressRow from "./components/CompactProgressRow";
+import { buildRouteProgressFromLiveData } from "./routeProgress/routeProgress";
 
 type PlayerRowProps = {
   player: Player;
@@ -14,6 +16,7 @@ type PlayerRowProps = {
   selected?: boolean;
   onSelect?: () => void;
   profileLinkDisabled?: boolean;
+  compact?: boolean;
 };
 
 const PlayerRow: React.FC<PlayerRowProps> = ({
@@ -23,6 +26,7 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
   selected,
   onSelect,
   profileLinkDisabled = false,
+  compact = false,
 }) => {
   const { color: highlightColor, icon: roleIcon } = getStaffHighlight(player.rank);
   const nameColor =
@@ -41,6 +45,51 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
         ? player.speedMph
         : null;
   const vehicleDisplay = player.vehicle ?? null;
+  const snapshot = buildRouteProgressFromLiveData({
+    routeCode: player.routeCode ?? null,
+    orderedStops: player.orderedRouteStops ?? null,
+    currentStop: player.currentStopCode ?? null,
+    nextStop: player.nextStop ?? null,
+  });
+
+  if (compact) {
+    return (
+      <CompactProgressRow
+        avatar={
+          <Avatar
+            src={avatarUrl(player.userId)}
+            alt={`${player.username} avatar`}
+            className="avatar"
+          />
+        }
+        primary={player.username}
+        secondary={
+          <span style={nameColor ? { color: nameColor } : undefined}>
+            @{player.displayName}
+          </span>
+        }
+        tertiary={player.team || player.role || "No team"}
+        routeLabel={
+          player.routeCode === null ||
+          player.routeCode === undefined ||
+          player.routeCode === ""
+            ? "N/A"
+            : String(player.routeCode)
+        }
+        contextLabel={player.nextStop ?? player.currentStopCode ?? "No stop data"}
+        snapshot={snapshot}
+        onClick={
+          onSelect
+            ? (event) => {
+                event.preventDefault();
+                onSelect();
+              }
+            : undefined
+        }
+        className={selected ? "compact-progress-row--selected" : undefined}
+      />
+    );
+  }
 
   return (
     <div

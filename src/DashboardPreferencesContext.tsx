@@ -40,7 +40,7 @@ const DASHBOARD_PREFERENCES_KEY = "netdash-dashboard-preferences";
 
 const defaultState: DashboardPreferencesState = {
   compactLists: false,
-  detailedServerView: true,
+  detailedServerView: false,
   notificationsVisible: true,
   notificationsCollapsed: false,
   notificationCategories: {
@@ -98,7 +98,7 @@ const readStoredState = (): DashboardPreferencesState => {
         typeof parsed.detailedServerView === "boolean"
           ? parsed.detailedServerView
           : legacyCompactServers !== null
-            ? !legacyCompactServers
+            ? legacyCompactServers
             : defaultState.detailedServerView,
       notificationsVisible:
         typeof parsed.notificationsVisible === "boolean"

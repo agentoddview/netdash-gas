@@ -19,6 +19,14 @@ type LiveNotificationsPanelProps = {
   onOpenCash: (robloxUserId: number) => void;
 };
 
+type NotificationPanelCache = {
+  stack: PlayerEvent[];
+  lastSeenId: number;
+  queuedEvents: PlayerEvent[];
+};
+
+const notificationPanelCache = new Map<string, NotificationPanelCache>();
+
 const formatEventTime = (value: number) => {
   const date = new Date(value * 1000);
   if (Number.isNaN(date.getTime())) return "";
@@ -60,13 +68,31 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
   const seededServerIdRef = useRef<string | null>(null);
   const lastSeenIdRef = useRef(0);
   const queuedEventsRef = useRef<PlayerEvent[]>([]);
+  const cacheKey = serverId ?? "";
 
   useEffect(() => {
-    setStack([]);
-    seededServerIdRef.current = null;
-    lastSeenIdRef.current = 0;
-    queuedEventsRef.current = [];
-  }, [serverId]);
+    if (!serverId) {
+      setStack([]);
+      seededServerIdRef.current = null;
+      lastSeenIdRef.current = 0;
+      queuedEventsRef.current = [];
+      return;
+    }
+    const cached = notificationPanelCache.get(cacheKey);
+    setStack(cached?.stack ?? []);
+    seededServerIdRef.current = cached ? serverId : null;
+    lastSeenIdRef.current = cached?.lastSeenId ?? 0;
+    queuedEventsRef.current = cached?.queuedEvents ?? [];
+  }, [cacheKey, serverId]);
+
+  useEffect(() => {
+    if (!serverId) return;
+    notificationPanelCache.set(cacheKey, {
+      stack,
+      lastSeenId: lastSeenIdRef.current,
+      queuedEvents: queuedEventsRef.current,
+    });
+  }, [cacheKey, serverId, stack]);
 
   useEffect(() => {
     if (!serverId || !notificationsVisible) return;

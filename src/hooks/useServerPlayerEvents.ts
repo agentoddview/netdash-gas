@@ -9,24 +9,54 @@ type ServerPlayerEventsResponse = {
   events?: PlayerEvent[];
 };
 
+type CachedFeedState = {
+  afterId: number;
+  anchored: boolean;
+  events: PlayerEvent[];
+};
+
+const feedCache = new Map<string, CachedFeedState>();
+
 export const useServerPlayerEvents = (
   serverId: string | null,
   enabled = true,
   pollIntervalMs = 3000
 ) => {
   const gameSlug = useGameSlug();
+  const cacheKey = serverId ? `${gameSlug}:${serverId}` : null;
+  const cachedState = cacheKey ? feedCache.get(cacheKey) : null;
   const [events, setEvents] = useState<PlayerEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const afterIdRef = useRef(0);
-  const anchoredToLatestRef = useRef(false);
+  const afterIdRef = useRef(cachedState?.afterId ?? 0);
+  const anchoredToLatestRef = useRef(cachedState?.anchored ?? false);
 
   useEffect(() => {
-    afterIdRef.current = 0;
-    anchoredToLatestRef.current = false;
-    setEvents([]);
+    if (!cacheKey) return;
+    const existing = feedCache.get(cacheKey);
+    afterIdRef.current = existing?.afterId ?? 0;
+    anchoredToLatestRef.current = existing?.anchored ?? false;
+    setEvents(existing?.events ?? []);
     setError(null);
-  }, [gameSlug, serverId]);
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (!cacheKey) {
+      afterIdRef.current = 0;
+      anchoredToLatestRef.current = false;
+      setEvents([]);
+      setError(null);
+    }
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (!cacheKey) return;
+    feedCache.set(cacheKey, {
+      afterId: afterIdRef.current,
+      anchored: anchoredToLatestRef.current,
+      events,
+    });
+  }, [cacheKey, events]);
 
   const anchorToLatest = useCallback(
     async (signal?: AbortSignal) => {
@@ -57,8 +87,15 @@ export const useServerPlayerEvents = (
         afterIdRef.current = json.nextAfterId;
       }
       anchoredToLatestRef.current = true;
+      if (cacheKey) {
+        feedCache.set(cacheKey, {
+          afterId: afterIdRef.current,
+          anchored: true,
+          events,
+        });
+      }
     },
-    [enabled, gameSlug, serverId]
+    [cacheKey, enabled, events, gameSlug, serverId]
   );
 
   const fetchEvents = useCallback(
