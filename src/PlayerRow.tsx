@@ -89,13 +89,25 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
           />
           <div className="player-row-compact__copy">
             <div className="player-row-compact__name-row">
-              <strong
-                className={`username-link ${selected ? "username-link--selected" : ""}`}
-                style={nameColor ? { color: nameColor } : undefined}
-              >
-                {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
-                {player.username}
-              </strong>
+              {profileLinkDisabled ? (
+                <strong
+                  className={`username-link ${selected ? "username-link--selected" : ""}`}
+                  style={nameColor ? { color: nameColor } : undefined}
+                >
+                  {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
+                  {player.username}
+                </strong>
+              ) : (
+                <Link
+                  to={`/players/${player.userId}`}
+                  className={`username-link ${selected ? "username-link--selected" : ""}`}
+                  style={nameColor ? { color: nameColor } : undefined}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {roleIcon ? <span className="role-icon" aria-hidden="true">{roleIcon}</span> : null}
+                  {player.username}
+                </Link>
+              )}
               <span className="player-row-compact__route-pill">Route {routeLabel}</span>
             </div>
             <p className="player-row-compact__display">{player.displayName}</p>
@@ -126,14 +138,21 @@ const PlayerRow: React.FC<PlayerRowProps> = ({
 
     if (onSelect) {
       return (
-        <button
-          type="button"
+        <div
           className={`player-row player-row--compact ${selected ? "player-row--selected" : ""}`}
           data-userid={player.userId}
           onClick={onSelect}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onSelect();
+            }
+          }}
         >
           {compactContent}
-        </button>
+        </div>
       );
     }
 

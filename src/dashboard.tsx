@@ -783,7 +783,6 @@ const DashboardPage: React.FC = () => {
                               avatarUrl={avatarUrl}
                               serverId={server.serverId}
                               selected={selectedPlayerId === player.userId}
-                              profileLinkDisabled
                               compact={compactLists}
                               hideCurrentStop
                               onSelect={() => {
