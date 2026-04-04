@@ -5,7 +5,10 @@ import { useTheme } from "../ThemeContext";
 import { shouldIncludeRunInRouteRunsList } from "../api/routeRuns";
 import { useAvatar } from "../hooks/useAvatar";
 import { useRouteRuns } from "../hooks/useRouteRuns";
-import { buildRouteProgressFromLiveData } from "../routeProgress/routeProgress";
+import {
+  buildRouteProgressFromLiveData,
+  resolveOrderedRouteStops,
+} from "../routeProgress/routeProgress";
 import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
 import { nameColorForPlayer } from "../utils/nameColor";
 import { Avatar } from "./Avatar";
@@ -124,11 +127,20 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
   const routeProgressSnapshot = useMemo(
     () =>
       buildRouteProgressFromLiveData({
+        routeCode: player?.routeCode ?? null,
         orderedStops: player?.orderedRouteStops ?? null,
         currentStop: player?.currentStopCode ?? null,
         nextStop: player?.nextStop ?? null,
       }),
-    [player?.currentStopCode, player?.nextStop, player?.orderedRouteStops]
+    [player?.currentStopCode, player?.nextStop, player?.orderedRouteStops, player?.routeCode]
+  );
+  const resolvedOrderedStops = useMemo(
+    () =>
+      resolveOrderedRouteStops({
+        orderedStops: player?.orderedRouteStops ?? null,
+        routeCode: player?.routeCode ?? null,
+      }),
+    [player?.orderedRouteStops, player?.routeCode]
   );
   const mapXPercent = formatMapPercent(player?.position?.mapX);
   const mapYPercent = formatMapPercent(player?.position?.mapY);
@@ -269,6 +281,9 @@ export const LivePlayerMenu: React.FC<LivePlayerMenuProps> = ({
                     <span className="live-player-menu__badge">Server {serverLabel || serverId || "N/A"}</span>
                     <span className="live-player-menu__badge">Current Stop: {stopCodeValue}</span>
                     <span className="live-player-menu__badge">Next: {nextStopValue}</span>
+                    <span className="live-player-menu__badge">
+                      Stops: {resolvedOrderedStops.length > 0 ? resolvedOrderedStops.length : "N/A"}
+                    </span>
                   </div>
                 </div>
                 <div className="live-player-menu__progress">

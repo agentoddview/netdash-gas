@@ -1239,6 +1239,7 @@ const PlayerDetailPage: React.FC = () => {
       });
     }
     return buildRouteProgressFromLiveData({
+      routeCode: selectedRouteCode,
       orderedStops: selectedRouteStops,
       currentStop: liveCurrentStop,
       nextStop: liveNextStop,
@@ -1249,6 +1250,7 @@ const PlayerDetailPage: React.FC = () => {
     isViewingHistoricRun,
     liveCurrentStop,
     liveNextStop,
+    selectedRouteCode,
     selectedRouteStops,
   ]);
 

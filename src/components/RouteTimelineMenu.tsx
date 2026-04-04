@@ -1,8 +1,7 @@
 import React, { useMemo } from "react";
 import type { Player } from "../dashboard";
 import { useTheme } from "../ThemeContext";
-import { computeStopColorsFromLiveStops } from "../map/stopProgress";
-import { getFallbackOrderedStopsForRoute } from "../map/routeStopOrdering";
+import { buildRouteProgressFromLiveData, resolveOrderedRouteStops } from "../routeProgress/routeProgress";
 import { getBusImageSrc, prettifyBusName } from "../utils/busImages";
 import "./RouteTimelineMenu.css";
 
@@ -32,26 +31,28 @@ export const RouteTimelineMenu: React.FC<RouteTimelineMenuProps> = ({
 
   const orderedStops = useMemo<string[]>(() => {
     if (!player) return [];
-    return (player.orderedRouteStops as string[] | null | undefined)
-      ?? getFallbackOrderedStopsForRoute(player.routeCode ?? "")
-      ?? [];
+    return resolveOrderedRouteStops({
+      orderedStops: player.orderedRouteStops as string[] | null | undefined,
+      routeCode: player.routeCode ?? null,
+    });
   }, [player]);
 
-  const stopColors = useMemo(() => {
+  const routeProgressSnapshot = useMemo(() => {
     if (orderedStops.length === 0) return null;
-    return computeStopColorsFromLiveStops({
-      routeStops: orderedStops,
+    return buildRouteProgressFromLiveData({
+      orderedStops,
+      routeCode,
       currentStop,
       nextStop,
     });
-  }, [orderedStops, currentStop, nextStop]);
+  }, [orderedStops, currentStop, nextStop, routeCode]);
 
   const routeTitle = useMemo(() => {
     if (orderedStops.length < 2) return null;
     return `${orderedStops[0]} to ${orderedStops[orderedStops.length - 1]}`;
   }, [orderedStops]);
 
-  const isDeadhead = stopColors?.isDeadheading === true && !!nextStop;
+  const isDeadhead = routeProgressSnapshot?.isDeadheading === true && !!nextStop;
 
   const rootClassName =
     theme === "light" ? "rt-menu rt-menu--light" : "rt-menu rt-menu--dark";
@@ -99,16 +100,16 @@ export const RouteTimelineMenu: React.FC<RouteTimelineMenuProps> = ({
               </div>
             ) : null}
 
-            {orderedStops.length > 0 && stopColors ? (
+            {orderedStops.length > 0 && routeProgressSnapshot ? (
               <div className="rt-menu__stop-list">
                 {orderedStops.map((stop, idx) => {
-                  const color = stopColors.colors[idx] ?? "grey";
-                  const prevColor = idx > 0 ? (stopColors.colors[idx - 1] ?? "grey") : color;
-                  const nextColor = idx < orderedStops.length - 1 ? (stopColors.colors[idx + 1] ?? "grey") : color;
+                  const color = routeProgressSnapshot.colors[idx] ?? "grey";
+                  const prevColor = idx > 0 ? (routeProgressSnapshot.colors[idx - 1] ?? "grey") : color;
+                  const nextColor = idx < orderedStops.length - 1 ? (routeProgressSnapshot.colors[idx + 1] ?? "grey") : color;
                   const topLineColor = idx === 0 ? "transparent" : (prevColor === "green" && color === "green" ? "green" : prevColor === "green" && color !== "green" ? "orange" : color === "green" ? "green" : "grey");
                   const bottomLineColor = idx === orderedStops.length - 1 ? "transparent" : (color === "green" && nextColor === "green" ? "green" : color === "green" && nextColor !== "green" ? "orange" : "grey");
-                  const isCurrent = idx === stopColors.currentStopIndex;
-                  const isNext = idx === stopColors.nextStopIndex;
+                  const isCurrent = idx === routeProgressSnapshot.currentStopIndex;
+                  const isNext = idx === routeProgressSnapshot.nextStopIndex;
 
                   return (
                     <div

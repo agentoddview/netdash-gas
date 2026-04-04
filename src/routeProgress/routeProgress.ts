@@ -3,6 +3,7 @@ import {
   computeStopColorsFromRunPoints,
   type StopColor,
 } from "../map/stopProgress";
+import { getFallbackOrderedStopsForRoute } from "../map/routeStopOrdering";
 import { stopsWorld } from "../map/stops";
 import { normalizeStopNameKey } from "../map/routeStopOrdering";
 import { worldToMapXY, type WorldBounds } from "../map/coords";
@@ -48,6 +49,26 @@ const toComparableStopName = (value: string | null | undefined) => {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+};
+
+export const resolveOrderedRouteStops = (args: {
+  orderedStops?: string[] | null;
+  routeCode?: string | null;
+}) => {
+  const explicitStops = Array.isArray(args.orderedStops)
+    ? args.orderedStops
+        .map((stop) => stop.trim())
+        .filter((stop) => stop.length > 0)
+    : [];
+  if (explicitStops.length > 0) {
+    return explicitStops;
+  }
+  const fallbackStops = getFallbackOrderedStopsForRoute(args.routeCode ?? "");
+  return Array.isArray(fallbackStops)
+    ? fallbackStops
+        .map((stop) => stop.trim())
+        .filter((stop) => stop.length > 0)
+    : [];
 };
 
 const buildSnapshotFromColors = (args: {
@@ -127,15 +148,15 @@ export const buildRouteProgressFromCounts = (args: {
 
 export const buildRouteProgressFromLiveData = (args: {
   orderedStops?: string[] | null;
+  routeCode?: string | null;
   currentStop?: string | null;
   nextStop?: string | null;
   inferNextFromSequence?: boolean;
 }): RouteProgressSnapshot => {
-  const orderedStops = Array.isArray(args.orderedStops)
-    ? args.orderedStops
-        .map((stop) => stop.trim())
-        .filter((stop) => stop.length > 0)
-    : [];
+  const orderedStops = resolveOrderedRouteStops({
+    orderedStops: args.orderedStops,
+    routeCode: args.routeCode,
+  });
   if (orderedStops.length === 0) {
     return emptySnapshot();
   }

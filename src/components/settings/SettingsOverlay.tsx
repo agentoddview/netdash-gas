@@ -202,7 +202,7 @@ const SettingsOverlay: React.FC = () => {
       />
       <section className="settings-overlay__panel">
         <header className="settings-overlay__header">
-          <div>
+          <div className="settings-overlay__header-copy">
             <p className="eyebrow" style={{ margin: 0 }}>
               Dashboard Preferences
             </p>
@@ -210,6 +210,12 @@ const SettingsOverlay: React.FC = () => {
             <p className="settings-overlay__subtitle">
               Layout, notifications, theme, and account controls for NetDash.
             </p>
+            <div className="settings-overlay__header-pills" aria-hidden="true">
+              <span className="settings-overlay__header-pill">Layout</span>
+              <span className="settings-overlay__header-pill">Notifications</span>
+              <span className="settings-overlay__header-pill">Theme</span>
+              <span className="settings-overlay__header-pill">Account</span>
+            </div>
           </div>
           <button
             type="button"
@@ -224,7 +230,7 @@ const SettingsOverlay: React.FC = () => {
         <div className="settings-overlay__content">
           <div className="settings-overlay__column">
             <section className="settings-overlay__section">
-              <div>
+              <div className="settings-overlay__section-heading">
                 <h2 className="settings-overlay__section-title">Layout</h2>
                 <p className="settings-overlay__section-copy">
                   Keep the server and player indexes dense without splitting
@@ -262,7 +268,7 @@ const SettingsOverlay: React.FC = () => {
             </section>
 
             <section className="settings-overlay__section">
-              <div>
+              <div className="settings-overlay__section-heading">
                 <h2 className="settings-overlay__section-title">
                   Live Notifications
                 </h2>
@@ -301,7 +307,8 @@ const SettingsOverlay: React.FC = () => {
                       )
                     }
                   >
-                    {row.title}
+                    <span className="settings-overlay__chip-title">{row.title}</span>
+                    <span className="settings-overlay__chip-copy">{row.description}</span>
                   </button>
                 ))}
               </div>
@@ -310,7 +317,7 @@ const SettingsOverlay: React.FC = () => {
 
           <div className="settings-overlay__column">
             <section className="settings-overlay__section">
-              <div>
+              <div className="settings-overlay__section-heading">
                 <h2 className="settings-overlay__section-title">Theme</h2>
                 <p className="settings-overlay__section-copy">
                   Theme remains shared across the whole dashboard.
@@ -332,7 +339,7 @@ const SettingsOverlay: React.FC = () => {
             </section>
 
             <section className="settings-overlay__section">
-              <div>
+              <div className="settings-overlay__section-heading">
                 <h2 className="settings-overlay__section-title">Account</h2>
                 <p className="settings-overlay__section-copy">{accountSummary}</p>
               </div>

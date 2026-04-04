@@ -46,11 +46,12 @@ const ServerPlayerCompactRow: React.FC<{
   const snapshot = useMemo(
     () =>
       buildRouteProgressFromLiveData({
+        routeCode: player.routeCode ?? null,
         orderedStops: player.orderedRouteStops ?? null,
         currentStop: player.currentStopCode ?? null,
         nextStop: player.nextStop ?? null,
       }),
-    [player.currentStopCode, player.nextStop, player.orderedRouteStops]
+    [player.currentStopCode, player.nextStop, player.orderedRouteStops, player.routeCode]
   );
 
   return (
