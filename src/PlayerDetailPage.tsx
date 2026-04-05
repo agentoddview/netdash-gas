@@ -4,6 +4,8 @@ import AppShell from "./components/AppShell";
 import { Avatar } from "./components/Avatar";
 import { globalStyles } from "./dashboard";
 import {
+  isFreeDriveRouteCode,
+  isRoutedRouteCode,
   resolveCurrentRunSelection,
   shouldIncludeRunInRouteRunsList,
 } from "./api/routeRuns";
@@ -1487,6 +1489,30 @@ const PlayerDetailPage: React.FC = () => {
     return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
   }, [data?.currentStats?.routeCode, livePlayer?.routeCode]);
 
+  const fallbackRoutedRouteCode = useMemo(() => {
+    const candidates = [
+      activeRouteRunDetail?.route_code ?? null,
+      currentRouteRun?.route_code ?? null,
+      livePlayer?.routeCode ?? null,
+      data?.currentStats?.routeCode ?? null,
+      ...filteredRouteRuns.map((run) => run.route_code ?? null),
+    ];
+
+    for (const candidate of candidates) {
+      if (isRoutedRouteCode(candidate)) {
+        return String(candidate).trim();
+      }
+    }
+
+    return null;
+  }, [
+    activeRouteRunDetail?.route_code,
+    currentRouteRun?.route_code,
+    data?.currentStats?.routeCode,
+    filteredRouteRuns,
+    livePlayer?.routeCode,
+  ]);
+
   const liveCurrentStop = useMemo(() => {
     const value = livePlayer?.currentStopCode ?? data?.currentStats?.currentStop ?? null;
     return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
@@ -1507,12 +1533,27 @@ const PlayerDetailPage: React.FC = () => {
   }, [livePlayer?.orderedRouteStops, liveRouteCode]);
 
   const selectedRouteCode = useMemo(() => {
-    const value =
-      activeRouteRunDetail?.route_code ??
-      liveRouteCode ??
-      null;
-    return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
-  }, [activeRouteRunDetail?.route_code, liveRouteCode]);
+    const activeRouteCode = activeRouteRunDetail?.route_code ?? null;
+    if (isRoutedRouteCode(activeRouteCode)) {
+      return String(activeRouteCode).trim();
+    }
+
+    if (isRoutedRouteCode(liveRouteCode)) {
+      return liveRouteCode;
+    }
+
+    const isActuallyFreedriving = livePlayer?.freedriveEnabled === true;
+    if (isActuallyFreedriving && isFreeDriveRouteCode(liveRouteCode)) {
+      return "0";
+    }
+
+    return fallbackRoutedRouteCode;
+  }, [
+    activeRouteRunDetail?.route_code,
+    fallbackRoutedRouteCode,
+    livePlayer?.freedriveEnabled,
+    liveRouteCode,
+  ]);
 
   const selectedRouteStops = useMemo(() => {
     if (!selectedRouteCode) return [];
