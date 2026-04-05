@@ -25,6 +25,11 @@ type NotificationPanelCache = {
   queuedEvents: PlayerEvent[];
 };
 
+type CatchUpPlan = {
+  remainingAtStart: number;
+  endsAtMs: number;
+};
+
 const notificationPanelCache = new Map<string, NotificationPanelCache>();
 
 const formatEventTime = (value: number) => {
@@ -68,6 +73,8 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
   const seededServerIdRef = useRef<string | null>(null);
   const lastSeenIdRef = useRef(0);
   const queuedEventsRef = useRef<PlayerEvent[]>([]);
+  const wasHiddenRef = useRef(false);
+  const catchUpPlanRef = useRef<CatchUpPlan | null>(null);
   const cacheKey = serverId ?? "";
 
   useEffect(() => {
@@ -76,6 +83,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
       seededServerIdRef.current = null;
       lastSeenIdRef.current = 0;
       queuedEventsRef.current = [];
+      catchUpPlanRef.current = null;
       return;
     }
     const cached = notificationPanelCache.get(cacheKey);
@@ -84,6 +92,28 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
     lastSeenIdRef.current = cached?.lastSeenId ?? 0;
     queuedEventsRef.current = cached?.queuedEvents ?? [];
   }, [cacheKey, serverId]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        wasHiddenRef.current = true;
+        return;
+      }
+
+      const queuedCount = queuedEventsRef.current.length;
+      if (wasHiddenRef.current && queuedCount > 1) {
+        catchUpPlanRef.current = {
+          remainingAtStart: queuedCount,
+          endsAtMs: performance.now() + 1600,
+        };
+      }
+      wasHiddenRef.current = false;
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
 
   useEffect(() => {
     if (!serverId) return;
@@ -102,6 +132,7 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
       lastSeenIdRef.current = newestId;
       setStack([]);
       queuedEventsRef.current = [];
+      catchUpPlanRef.current = null;
       return;
     }
 
@@ -120,15 +151,61 @@ const LiveNotificationsPanel: React.FC<LiveNotificationsPanelProps> = ({
 
   useEffect(() => {
     if (!serverId || !notificationsVisible) return undefined;
-    const interval = window.setInterval(() => {
+
+    let timeoutId = 0;
+    let cancelled = false;
+
+    const getNextDelayMs = () => {
+      const queuedCount = queuedEventsRef.current.length;
+      const catchUpPlan = catchUpPlanRef.current;
+      if (!catchUpPlan || queuedCount <= 0) {
+        return 220;
+      }
+
+      const now = performance.now();
+      const remainingTime = Math.max(120, catchUpPlan.endsAtMs - now);
+      const remainingItems = Math.max(1, queuedCount);
+      const computedDelay = Math.round(remainingTime / remainingItems);
+      return Math.min(220, Math.max(55, computedDelay));
+    };
+
+    const tick = () => {
+      if (cancelled) return;
+
       const nextEvent = queuedEventsRef.current.shift();
-      if (!nextEvent) return;
-      setStack((current) => {
-        if (current.some((event) => event.id === nextEvent.id)) return current;
-        return [...current, nextEvent].slice(-25);
-      });
-    }, 220);
-    return () => window.clearInterval(interval);
+      if (nextEvent) {
+        setStack((current) => {
+          if (current.some((event) => event.id === nextEvent.id)) return current;
+          return [...current, nextEvent].slice(-25);
+        });
+      }
+
+      const queuedCount = queuedEventsRef.current.length;
+      const catchUpPlan = catchUpPlanRef.current;
+      if (catchUpPlan && queuedCount <= 0) {
+        catchUpPlanRef.current = null;
+      } else if (
+        catchUpPlan &&
+        (performance.now() >= catchUpPlan.endsAtMs ||
+          queuedCount > catchUpPlan.remainingAtStart)
+      ) {
+        catchUpPlanRef.current =
+          queuedCount > 1
+            ? {
+                remainingAtStart: queuedCount,
+                endsAtMs: performance.now() + 1200,
+              }
+            : null;
+      }
+
+      timeoutId = window.setTimeout(tick, getNextDelayMs());
+    };
+
+    timeoutId = window.setTimeout(tick, getNextDelayMs());
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
   }, [notificationsVisible, serverId]);
 
   const filteredStack = useMemo(
