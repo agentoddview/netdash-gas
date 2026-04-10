@@ -62,7 +62,7 @@ const ServerModerationModal: React.FC<Props> = ({
       notification.show({
         tone: "error",
         title: "Failed",
-        message: "Enter announcement text, or use Clear Global.",
+        message: "Enter banner text, or use Clear Global.",
       });
       return;
     }
@@ -140,13 +140,16 @@ const ServerModerationModal: React.FC<Props> = ({
         </div>
 
         <div className="mod-message">
-          <span className="muted small">Announcements</span>
+          <span className="muted small">Header / Banner</span>
           <textarea
             value={bannerMessage}
             onChange={(event) => setBannerMessage(event.target.value)}
-            placeholder="Announcement text. Use 'off' to clear a banner."
+            placeholder="Header or banner text for the server. Use 'off' to clear it."
             rows={3}
           />
+          <p className="muted small" style={{ margin: 0 }}>
+            These announcement controls update the live server header/banner message.
+          </p>
           <div className="mod-actions" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 10 }}>
             <button
               className="view-map"
@@ -170,7 +173,7 @@ const ServerModerationModal: React.FC<Props> = ({
               onClick={() => void queueBanner("off")}
               disabled={isSubmitting}
             >
-              Clear Server
+              Clear Server Banner
             </button>
             <button
               className="view-map"
@@ -178,7 +181,7 @@ const ServerModerationModal: React.FC<Props> = ({
               onClick={() => void queueGlobalBanner("off")}
               disabled={isSubmitting}
             >
-              Clear Global
+              Clear Global Banner
             </button>
           </div>
         </div>
