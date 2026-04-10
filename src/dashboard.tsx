@@ -1470,11 +1470,11 @@ export const globalStyles = `
   }
 
   .player-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px;
+    display: grid;
+    grid-template-columns: minmax(220px, 0.95fr) minmax(0, 1.35fr);
+    align-items: start;
+    gap: 12px;
+    padding: 12px;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: rgba(0, 0, 0, 0.2);
@@ -1583,10 +1583,28 @@ export const globalStyles = `
   .player-main {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 180px;
+    gap: 10px;
+    min-width: 0;
     position: relative;
     z-index: 1;
+  }
+
+  .player-main__copy {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .player-row__summary {
+    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .player-stats-grid {
+    min-width: 0;
   }
 
   .avatar {
@@ -1974,13 +1992,16 @@ export const globalStyles = `
     }
 
     .player-row {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 6px;
+      grid-template-columns: 1fr;
+      gap: 10px;
     }
 
     .player-main {
       min-width: 0;
+      width: 100%;
+    }
+
+    .player-row__summary {
       width: 100%;
     }
 

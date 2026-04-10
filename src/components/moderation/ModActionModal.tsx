@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "../../AuthGate";
 import { useGameSlug } from "../../GameContext";
 import { useLivePlayers } from "../../hooks/useLivePlayers";
@@ -250,20 +251,23 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
 
   const buttonDisabled = isSubmitting;
 
-  return (
+  const modalContent = (
     <div className="mod-modal-overlay" onClick={onClose}>
       <div
-        className="mod-modal"
+        className="mod-modal mod-modal--wide"
         onClick={(event) => {
           event.stopPropagation();
         }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="player-moderation-title"
       >
         <div className="mod-modal-header">
           <div>
             <p className="muted small" style={{ margin: 0 }}>
               Moderation tools
             </p>
-            <h3 style={{ margin: "4px 0 0 0" }}>
+            <h3 id="player-moderation-title" style={{ margin: "4px 0 0 0" }}>
               {player.username}
               {player.displayName ? ` (${player.displayName})` : ""}
             </h3>
@@ -272,7 +276,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
             </p>
           </div>
           <button className="mod-close" onClick={onClose} type="button" aria-label="Close moderation modal">
-            x
+            ×
           </button>
         </div>
 
@@ -286,7 +290,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
           />
         </div>
 
-        <div className="mod-actions" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+        <div className="mod-actions mod-actions--quad">
           {(
             [
               "kick_player",
@@ -310,7 +314,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
           ))}
         </div>
 
-        <div className="mod-message">
+        <div className="mod-message mod-message--group">
           <span className="muted small">Player Message / Alert</span>
           <textarea
             value={message}
@@ -318,7 +322,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
             placeholder={`Message to send to ${player.displayName || player.username}`}
             rows={3}
           />
-          <div className="mod-actions" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 10 }}>
+          <div className="mod-actions mod-actions--pair">
             <button
               type="button"
               onClick={() => void submitMessageAction("private_message_player")}
@@ -336,7 +340,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
           </div>
         </div>
 
-        <div className="mod-message">
+        <div className="mod-message mod-message--group">
           <span className="muted small">Announcements</span>
           <textarea
             value={announcementMessage}
@@ -344,7 +348,7 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
             placeholder="Announcement text for this server or all live servers"
             rows={3}
           />
-          <div className="mod-actions" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 10 }}>
+          <div className="mod-actions mod-actions--pair">
             <button
               type="button"
               onClick={() => void submitAnnouncement("server_announcement")}
@@ -362,9 +366,10 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
           </div>
         </div>
 
-        <div className="mod-message">
+        <div className="mod-message mod-message--group">
           <span className="muted small">Teleport To Player</span>
           <select
+            className="mod-control"
             value={destinationUserId}
             onChange={(event) => setDestinationUserId(event.target.value)}
             disabled={buttonDisabled || serverPlayers.length === 0}
@@ -376,45 +381,59 @@ export const ModActionModal: React.FC<ModActionModalProps> = ({
               </option>
             ))}
           </select>
-          <div className="mod-actions" style={{ gridTemplateColumns: "1fr", marginTop: 10 }}>
+          <div className="mod-actions mod-actions--single">
             <button type="button" onClick={() => void submitTeleport()} disabled={buttonDisabled}>
               Teleport Player
             </button>
           </div>
         </div>
 
-        <div className="mod-actions" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-          <select
-            value={teamName}
-            onChange={(event) => setTeamName(event.target.value)}
-            disabled={buttonDisabled}
-          >
-            {TEAM_OPTIONS.map((entry) => (
-              <option key={entry} value={entry}>
-                {entry}
-              </option>
-            ))}
-          </select>
-          <button type="button" onClick={() => void submitTeamChange()} disabled={buttonDisabled}>
-            Change Team
-          </button>
-        </div>
+        <div className="mod-split-grid">
+          <div className="mod-message mod-message--group">
+            <span className="muted small">Change Team</span>
+            <div className="mod-inline-controls">
+              <select
+                className="mod-control"
+                value={teamName}
+                onChange={(event) => setTeamName(event.target.value)}
+                disabled={buttonDisabled}
+              >
+                {TEAM_OPTIONS.map((entry) => (
+                  <option key={entry} value={entry}>
+                    {entry}
+                  </option>
+                ))}
+              </select>
+              <button type="button" onClick={() => void submitTeamChange()} disabled={buttonDisabled}>
+                Change Team
+              </button>
+            </div>
+          </div>
 
-        <div className="mod-actions" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-          <input
-            type="number"
-            min="1"
-            step="1"
-            value={durationMinutes}
-            onChange={(event) => setDurationMinutes(event.target.value)}
-            placeholder="Minutes"
-            disabled={buttonDisabled}
-          />
-          <span className="pill" style={{ alignSelf: "center" }}>
-            Temp ban minutes
-          </span>
+          <div className="mod-message mod-message--group">
+            <span className="muted small">Temp Ban Duration</span>
+            <div className="mod-inline-controls">
+              <input
+                className="mod-control"
+                type="number"
+                min="1"
+                step="1"
+                value={durationMinutes}
+                onChange={(event) => setDurationMinutes(event.target.value)}
+                placeholder="Minutes"
+                disabled={buttonDisabled}
+              />
+              <span className="pill mod-pill">Minutes</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") {
+    return modalContent;
+  }
+
+  return createPortal(modalContent, document.body);
 };
