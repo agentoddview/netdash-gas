@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { Avatar } from "./components/Avatar";
@@ -688,10 +688,31 @@ const playerDetailStyles = `
     flex-wrap: wrap;
   }
 
+  .session-history-toolbar__left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
   .session-history-filters {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .session-history-page-size {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .session-history-pagination {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
     flex-wrap: wrap;
   }
 
@@ -903,6 +924,40 @@ const playerDetailStyles = `
   .session-history-event-detail {
     font-size: 12px;
     color: var(--muted);
+  }
+
+  .session-history-events__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+  }
+
+  .session-history-events__footer-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .session-history-events__remaining {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    background: rgba(37, 99, 235, 0.14);
+    color: #bfdbfe;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .session-history-events__toggle {
+    margin-left: auto;
   }
 
   .session-history-run {
@@ -1193,7 +1248,7 @@ const PlayerDetailPage: React.FC = () => {
   });
   const playerSessionsQuery = usePlayerSessions(
     Number.isFinite(playerId) ? playerId : null,
-    12,
+    50,
     sessionCursor
   );
   const sessionDetailQuery = usePlayerSessionDetail(
@@ -1598,6 +1653,11 @@ const PlayerDetailPage: React.FC = () => {
   );
 
   const nextSessionCursor = playerSessionsQuery.data?.nextCursor ?? null;
+  const handleLoadMoreSessions = useCallback(() => {
+    if (nextSessionCursor) {
+      setSessionCursor(nextSessionCursor);
+    }
+  }, [nextSessionCursor]);
 
   const combinedStyles = `${globalStyles}\n${playerDetailStyles}`;
 
@@ -1928,9 +1988,7 @@ const PlayerDetailPage: React.FC = () => {
         formatPlayTime={formatPlayTime}
         formatNumber={formatNumber}
         formatSignedCurrency={formatSignedCurrency}
-        onLoadMore={() => {
-          if (nextSessionCursor) setSessionCursor(nextSessionCursor);
-        }}
+        onLoadMore={handleLoadMoreSessions}
         onSelectSession={(sessionId) => setSelectedSessionId(sessionId)}
         onSelectPlayerEventPlayer={(robloxUserId) => navigate(`/players/${robloxUserId}`)}
         onOpenModerationAction={(preset) =>

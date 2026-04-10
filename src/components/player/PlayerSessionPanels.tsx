@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { RouteRunDetail, RouteRunSummary } from "../../api/routeRuns";
 import type { RouteProgressSnapshot } from "../../routeProgress/routeProgress";
 import RouteProgressRing from "../RouteProgressRing";
@@ -482,6 +482,9 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
   const [filter, setFilter] = useState<
     "all" | "live" | "ended" | "bus_operator" | "passenger" | "other"
   >("all");
+  const [sessionPage, setSessionPage] = useState(1);
+  const [sessionPageSize, setSessionPageSize] = useState(10);
+  const [pendingNextPage, setPendingNextPage] = useState(false);
   const [expandedEvents, setExpandedEvents] = useState<Record<number, boolean>>(
     {}
   );
@@ -513,6 +516,68 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
     });
   }, [filter, sessions]);
 
+  useEffect(() => {
+    setSessionPage(1);
+    setPendingNextPage(false);
+  }, [filter, sessionPageSize]);
+
+  const totalLoadedPages = Math.max(
+    1,
+    Math.ceil(filteredSessions.length / sessionPageSize)
+  );
+
+  const visibleSessionPage = Math.min(sessionPage, totalLoadedPages);
+  const pageStartIndex = (visibleSessionPage - 1) * sessionPageSize;
+  const pagedSessions = filteredSessions.slice(
+    pageStartIndex,
+    pageStartIndex + sessionPageSize
+  );
+  const canGoPreviousPage = visibleSessionPage > 1;
+  const canGoNextPage =
+    visibleSessionPage < totalLoadedPages || Boolean(nextCursor) || pendingNextPage;
+
+  useEffect(() => {
+    const requiredVisibleCount = visibleSessionPage * sessionPageSize;
+    if (filteredSessions.length >= requiredVisibleCount) return;
+    if (isFetchingMore || !nextCursor) return;
+    onLoadMore();
+  }, [
+    filteredSessions.length,
+    isFetchingMore,
+    nextCursor,
+    onLoadMore,
+    sessionPageSize,
+    visibleSessionPage,
+  ]);
+
+  useEffect(() => {
+    if (!pendingNextPage) return;
+
+    const nextPageStartIndex = visibleSessionPage * sessionPageSize;
+    if (filteredSessions.length > nextPageStartIndex) {
+      setSessionPage(visibleSessionPage + 1);
+      setPendingNextPage(false);
+      return;
+    }
+
+    if (isFetchingMore) return;
+
+    if (nextCursor) {
+      onLoadMore();
+      return;
+    }
+
+    setPendingNextPage(false);
+  }, [
+    filteredSessions.length,
+    isFetchingMore,
+    nextCursor,
+    onLoadMore,
+    pendingNextPage,
+    sessionPageSize,
+    visibleSessionPage,
+  ]);
+
   const activeDetailSessionId = selectedSession?.id ?? null;
   const previewEvents =
     selectedSessionId !== null && selectedSessionId === activeDetailSessionId
@@ -534,6 +599,23 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
     { value: "passenger", label: "Passenger" },
     { value: "other", label: "Other" },
   ];
+
+  const handlePreviousPage = () => {
+    setPendingNextPage(false);
+    setSessionPage((current) => Math.max(1, current - 1));
+  };
+
+  const handleNextPage = () => {
+    if (visibleSessionPage < totalLoadedPages) {
+      setSessionPage((current) => current + 1);
+      return;
+    }
+
+    if (nextCursor && !isFetchingMore) {
+      setPendingNextPage(true);
+      onLoadMore();
+    }
+  };
 
   const deriveTeams = (session: PlayerSession, events: PlayerEvent[]) => {
     const seen = new Set<string>();
@@ -615,30 +697,58 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
           </p>
         </div>
         <div className="session-history-toolbar">
-          <div className="session-history-filters">
-            {filterOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={`session-history-filter${
-                  filter === option.value ? " session-history-filter--active" : ""
-                }`}
-                onClick={() => setFilter(option.value)}
+          <div className="session-history-toolbar__left">
+            <div className="session-history-filters">
+              {filterOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`session-history-filter${
+                    filter === option.value ? " session-history-filter--active" : ""
+                  }`}
+                  onClick={() => setFilter(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <label className="session-history-page-size">
+              <span className="table-muted">Sessions per page</span>
+              <select
+                className="cash-page-select"
+                value={sessionPageSize}
+                onChange={(event) => setSessionPageSize(Number(event.target.value))}
               >
-                {option.label}
-              </button>
-            ))}
+                {[10, 20, 30, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-          {nextCursor ? (
+          <div className="session-history-pagination">
             <button
               type="button"
-              className="view-map"
-              onClick={onLoadMore}
-              disabled={isFetchingMore}
+              className="cash-page-btn"
+              onClick={handlePreviousPage}
+              disabled={!canGoPreviousPage}
             >
-              {isFetchingMore ? "Loading..." : "Load Older Sessions"}
+              Previous
             </button>
-          ) : null}
+            <span className="table-muted">
+              Page {visibleSessionPage} of {totalLoadedPages}
+              {nextCursor ? "+" : ""}
+            </span>
+            <button
+              type="button"
+              className="cash-page-btn"
+              onClick={handleNextPage}
+              disabled={!canGoNextPage || isFetchingMore}
+            >
+              {isFetchingMore || pendingNextPage ? "Loading..." : "Next"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -651,10 +761,13 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
       {!sessionsLoading && !sessionsError && sessions.length === 0 ? (
         <p className="muted">No session history recorded yet.</p>
       ) : null}
+      {!sessionsLoading && !sessionsError && sessions.length > 0 && filteredSessions.length === 0 ? (
+        <p className="muted">No sessions match the current filter.</p>
+      ) : null}
 
-      {sessions.length > 0 ? (
+      {filteredSessions.length > 0 ? (
         <div className="session-history-list session-history-list--stacked">
-          {filteredSessions.map((session) => {
+          {pagedSessions.map((session) => {
             const isExpanded = selectedSessionId === session.id;
             const rowEvents =
               isExpanded && activeDetailSessionId === session.id ? previewEvents : [];
@@ -663,6 +776,7 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
             const rowTeams = deriveTeams(session, rowEvents);
             const showAllEvents = Boolean(expandedEvents[session.id]);
             const visibleEvents = showAllEvents ? rowEvents : rowEvents.slice(0, 5);
+            const remainingEvents = Math.max(0, rowEvents.length - visibleEvents.length);
 
             return (
               <article
@@ -839,53 +953,83 @@ export const SessionHistorySection: React.FC<SessionHistorySectionProps> = ({
                       {!sessionDetailLoading &&
                       !sessionDetailError &&
                       rowEvents.length > 0 ? (
-                        <div className="session-history-events-list">
-                          {visibleEvents.map((event) => {
-                            const description = describePlayerEvent(event);
-                            const category = coerceNotificationCategory(
-                              description.category
-                            );
-                            return (
-                              <article
-                                key={event.id}
-                                className="session-history-event"
-                                style={
-                                  {
-                                    "--session-event-color":
-                                      PLAYER_EVENT_CATEGORY_COLORS[category],
-                                  } as React.CSSProperties
+                        <>
+                          <div className="session-history-events-list">
+                            {visibleEvents.map((event) => {
+                              const description = describePlayerEvent(event);
+                              const category = coerceNotificationCategory(
+                                description.category
+                              );
+                              return (
+                                <article
+                                  key={event.id}
+                                  className="session-history-event"
+                                  style={
+                                    {
+                                      "--session-event-color":
+                                        PLAYER_EVENT_CATEGORY_COLORS[category],
+                                    } as React.CSSProperties
+                                  }
+                                >
+                                  <div className="session-history-event-top">
+                                    <span className="session-history-event-title">
+                                      {renderEventParts(
+                                        description.titleParts,
+                                        `title-${event.id}`
+                                      )}
+                                    </span>
+                                    <span className="session-history-event-time">
+                                      {formatEpochSeconds(event.ts)}
+                                    </span>
+                                  </div>
+                                  {description.detail ? (
+                                    <span className="session-history-event-detail">
+                                      {renderEventParts(
+                                        description.detailParts,
+                                        `detail-${event.id}`
+                                      )}
+                                    </span>
+                                  ) : null}
+                                  {event.type === "cash_changed" ? (
+                                    <span className="session-history-event-detail">
+                                      Cash delta{" "}
+                                      {formatSignedCurrency(event.value ?? null)}. See
+                                      cash log below for the full balance history.
+                                    </span>
+                                  ) : null}
+                                </article>
+                              );
+                            })}
+                          </div>
+                          {rowEvents.length > 5 ? (
+                            <div className="session-history-events__footer">
+                              <div className="session-history-events__footer-copy">
+                                <span className="table-muted">
+                                  Showing {visibleEvents.length} of {rowEvents.length} session activity markers.
+                                </span>
+                                {!showAllEvents && remainingEvents > 0 ? (
+                                  <span className="session-history-events__remaining">
+                                    {remainingEvents} more hidden
+                                  </span>
+                                ) : null}
+                              </div>
+                              <button
+                                type="button"
+                                className="view-map session-history-events__toggle"
+                                onClick={() =>
+                                  setExpandedEvents((current) => ({
+                                    ...current,
+                                    [session.id]: !current[session.id],
+                                  }))
                                 }
                               >
-                                <div className="session-history-event-top">
-                                  <span className="session-history-event-title">
-                                    {renderEventParts(
-                                      description.titleParts,
-                                      `title-${event.id}`
-                                    )}
-                                  </span>
-                                  <span className="session-history-event-time">
-                                    {formatEpochSeconds(event.ts)}
-                                  </span>
-                                </div>
-                                {description.detail ? (
-                                  <span className="session-history-event-detail">
-                                    {renderEventParts(
-                                      description.detailParts,
-                                      `detail-${event.id}`
-                                    )}
-                                  </span>
-                                ) : null}
-                                {event.type === "cash_changed" ? (
-                                  <span className="session-history-event-detail">
-                                    Cash delta{" "}
-                                    {formatSignedCurrency(event.value ?? null)}. See
-                                    cash log below for the full balance history.
-                                  </span>
-                                ) : null}
-                              </article>
-                            );
-                          })}
-                        </div>
+                                {showAllEvents
+                                  ? "Show Fewer Events"
+                                  : `Show All Events (+${remainingEvents})`}
+                              </button>
+                            </div>
+                          ) : null}
+                        </>
                       ) : null}
                     </div>
                   </div>
